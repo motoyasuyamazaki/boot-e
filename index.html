@@ -202,7 +202,7 @@ const ICON = {
 const sayBtn = (text, lang = 'en') => text ? `<button class="say" data-act="say" data-say="${esc(text)}" data-lang="${lang}" aria-label="再生">${ICON.say}</button>` : '';
 
 // ================= state (localStorage) =================
-const APP_VERSION = 'v0.1.4 (2026-12-12 23:35)';
+const APP_VERSION = 'v0.1.5 (2026-12-12 23:50)';
 const KEY = 'boote-drill-v1';
 const DEF = {
   items: [], days: {}, talk: {}, read: {}, reads: [], corr: [], scenes: [],
@@ -460,6 +460,7 @@ function parseCSV(t) {
   return rows;
 }
 async function syncSheets() {
+  for (const k in DEF.sheetUrls) if (!S.sheetUrls[k]?.trim()) S.sheetUrls[k] = DEF.sheetUrls[k];
   const types = ['word', 'pv', 'phrase', 'read'].filter(t => S.sheetUrls[t]?.trim());
   if (!types.length) { toast('CSV URLを1つ以上設定してください'); return; }
   UI.syncing = true; render();
