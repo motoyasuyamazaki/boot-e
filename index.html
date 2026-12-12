@@ -202,7 +202,7 @@ const ICON = {
 const sayBtn = (text, lang = 'en') => text ? `<button class="say" data-act="say" data-say="${esc(text)}" data-lang="${lang}" aria-label="再生">${ICON.say}</button>` : '';
 
 // ================= state (localStorage) =================
-const APP_VERSION = 'v0.1.5 (2026-12-12 23:50)';
+const APP_VERSION = 'v0.1.6 (2026-12-12 23:55)';
 const KEY = 'boote-drill-v1';
 const DEF = {
   items: [], days: {}, talk: {}, read: {}, reads: [], corr: [], scenes: [],
@@ -1184,6 +1184,23 @@ window.addEventListener('storage', e => { if (e.key === KEY) { S = load(); rende
     const m = { name: 'Boot E', short_name: 'Boot E', display: 'standalone', start_url: start, scope: start.replace(/[^/]*$/, ''), background_color: '#fafaf7', theme_color: '#5f6f44', icons: [{ src: png, sizes: '512x512', type: 'image/png' }] };
     $('#mf').href = URL.createObjectURL(new Blob([JSON.stringify(m)], { type: 'application/manifest+json' }));
   } catch (e) { console.warn(e); }
+})();
+
+// ================= auto update (bypass HTTP cache) =================
+(async function autoUpdate() {
+  if (location.protocol === 'file:') return;
+  try {
+    const base = location.href.split('#')[0].split('?')[0];
+    const r = await fetch(base + '?t=' + Date.now(), { cache: 'no-store' });
+    const m = /const APP_VERSION = '([^']+)'/.exec(await r.text());
+    if (!m || m[1] === APP_VERSION) { sessionStorage.removeItem('boote-upd'); return; }
+    if (sessionStorage.getItem('boote-upd') === m[1]) return;
+    sessionStorage.setItem('boote-upd', m[1]);
+    await fetch(base, { cache: 'reload' }).catch(() => { });
+    if (location.search) await fetch(location.href.split('#')[0], { cache: 'reload' }).catch(() => { });
+    toast('新しいバージョンに更新します…');
+    setTimeout(() => location.replace(base), 600);
+  } catch (e) { console.warn('update check', e); }
 })();
 
 render();
