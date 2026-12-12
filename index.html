@@ -202,11 +202,11 @@ const ICON = {
 const sayBtn = (text, lang = 'en') => text ? `<button class="say" data-act="say" data-say="${esc(text)}" data-lang="${lang}" aria-label="再生">${ICON.say}</button>` : '';
 
 // ================= state (localStorage) =================
-const APP_VERSION = 'v0.1.3 (2026-12-12 23:15)';
+const APP_VERSION = 'v0.1.4 (2026-12-12 23:35)';
 const KEY = 'boote-drill-v1';
 const DEF = {
   items: [], days: {}, talk: {}, read: {}, reads: [], corr: [], scenes: [],
-  sheetUrls: { word: '', pv: '', phrase: '', read: '' }, lastSheetSync: 0,
+  sheetUrls: { word: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vR0Gpgd7ZJH0Dggq9VeyC3oWg11hiYgGdyPTxqGvgQrdMGQbjn3WEpiAkekSTcS86Uuunkcp-jsxGke/pub?gid=0&single=true&output=csv', pv: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vR0Gpgd7ZJH0Dggq9VeyC3oWg11hiYgGdyPTxqGvgQrdMGQbjn3WEpiAkekSTcS86Uuunkcp-jsxGke/pub?gid=117506969&single=true&output=csv', phrase: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vR0Gpgd7ZJH0Dggq9VeyC3oWg11hiYgGdyPTxqGvgQrdMGQbjn3WEpiAkekSTcS86Uuunkcp-jsxGke/pub?gid=404259643&single=true&output=csv', read: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vR0Gpgd7ZJH0Dggq9VeyC3oWg11hiYgGdyPTxqGvgQrdMGQbjn3WEpiAkekSTcS86Uuunkcp-jsxGke/pub?gid=1706974&single=true&output=csv' }, lastSheetSync: 0,
   n: 5, rateEn: 1, rateJa: 1.5, auto: true, ttsEngine: 'gemini', gvoice: 'Kore', voiceEn: '', voiceJa: '',
   seeded: false, updated: 0,
   apiKey: '', model: 'gemini-2.5-flash', ttsModel: 'gemini-2.5-flash-preview-tts',
@@ -226,7 +226,7 @@ const SEED = [
   ['read', 'Remote work has changed how teams communicate and make decisions.', 'リモートワークはチームのコミュニケーションと意思決定のあり方を変えた。', 'テクノロジー', '働き方', '', '', ''],
 ];
 function load() {
-  try { const o = JSON.parse(localStorage.getItem(KEY) || '{}'); return { ...DEF, ...o, sheetUrls: { ...DEF.sheetUrls, ...(o.sheetUrls || {}) } }; }
+  try { const o = JSON.parse(localStorage.getItem(KEY) || '{}'); const su = {}; for (const k in DEF.sheetUrls) su[k] = (o.sheetUrls || {})[k] || DEF.sheetUrls[k]; return { ...DEF, ...o, sheetUrls: su }; }
   catch { return { ...DEF }; }
 }
 let S = load();
@@ -535,6 +535,32 @@ JSON形式: {"questions":[{"ja":"","mark":"","model":"","target":""}]}`;
   const j = await ai(p, { temp: 0.95 });
   return (j.questions || []).filter(q => q.ja && q.model).map(q => ({ itemId: it.id, ja: q.ja, mark: q.ja.includes(q.mark || '\u0000') ? q.mark : '', model: q.model, target: q.target || it.targetEn || it.en, src: 'ai' }));
 }
+const needMark = it => !!(S.apiKey && it.targetEn && !it.targetJa);
+const markReq = new Map();
+function aiMark(it) {
+  if (markReq.has(it.id)) return markReq.get(it.id);
+  const p = (async () => {
+    const k = 'mark:' + it.id;
+    const c = await idb.get('qpool', k).catch(() => null);
+    if (c && c.ja === it.ja && c.en === it.targetEn) return c.mark;
+    const j = await ai(`次の日本語文の中で、英語表現 "${it.targetEn}" の意味にあたる部分を答えてください。日本語文にそのまま含まれる、できるだけ短い連続した文字列にすること。
+英文: ${it.en}
+日本語文: ${it.ja}
+JSON: {"mark":""}`, { temp: 0 });
+    const m = String(j.mark || '').trim(); const v = m && it.ja.includes(m) ? m : '';
+    idb.set('qpool', k, { ja: it.ja, en: it.targetEn, mark: v }).catch(() => { });
+    return v;
+  })();
+  markReq.set(it.id, p); p.catch(() => markReq.delete(it.id));
+  return p;
+}
+function applyMark(it) {
+  if (!needMark(it)) return;
+  aiMark(it).then(m => {
+    if (!m || !PR.q || PR.q.itemId !== it.id || PR.q.mark) return;
+    PR.q.mark = m; const el = $('#qja'); if (el && PR.view === 'q') el.innerHTML = markJa(PR.q.ja, m);
+  }).catch(e => console.warn('mark', e));
+}
 const refilling = new Set();
 async function refill(it) {
   if (!S.apiKey || refilling.has(it.id)) return; refilling.add(it.id);
@@ -561,6 +587,7 @@ function startSet() {
   const list = pickItems(S.n);
   if (!list.length) { toast('出題できる表現がありません'); return; }
   PR.set = { list, idx: 0, scores: [] };
+  list.forEach(it => { if (isInstant(it) && needMark(it)) aiMark(it).catch(() => { }); });
   list.slice(1).forEach(it => { if (!isInstant(it)) idb.get('qpool', it.id).then(p => { if (!p || !p.list.length) refill(it); }).catch(() => { }); });
   openQuestion(list[0], 'auto');
 }
@@ -570,7 +597,7 @@ function openQuestion(it, mode) {
   render();
   mic.start('ans');
   const done = q => { PR.q = q; if (PR.view === 'q' && PR.item === it) { render(); } };
-  if (mode === 'auto' && isInstant(it)) return done(sheetQ(it));
+  if (mode === 'auto' && isInstant(it)) { done(sheetQ(it)); applyMark(it); return; }
   getQuestion(it, mode).then(done).catch(e => { aiErr(e); done({ itemId: it.id, ja: it.ja, mark: '', model: it.en, target: it.targetEn || it.en, src: 'plain' }); });
 }
 function localGrade(q, ans) {
