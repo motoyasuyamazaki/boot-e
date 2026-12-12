@@ -202,7 +202,7 @@ const ICON = {
 const sayBtn = (text, lang = 'en') => text ? `<button class="say" data-act="say" data-say="${esc(text)}" data-lang="${lang}" aria-label="再生">${ICON.say}</button>` : '';
 
 // ================= state (localStorage) =================
-const APP_VERSION = 'v0.1.6 (2026-12-12 23:55)';
+const APP_VERSION = 'v0.1.7 (2026-12-13 00:00)';
 const KEY = 'boote-drill-v1';
 const DEF = {
   items: [], days: {}, talk: {}, read: {}, reads: [], corr: [], scenes: [],
@@ -1187,8 +1187,16 @@ window.addEventListener('storage', e => { if (e.key === KEY) { S = load(); rende
 })();
 
 // ================= auto update (bypass HTTP cache) =================
-(async function autoUpdate() {
+let updPending = null, lastUpdCheck = 0;
+const idle = () => !mic.on && !P.abort && ((UI.tab === 'practice' && PR.view === 'home') || UI.tab === 'rec' || UI.tab === 'reg');
+async function applyUpdate(base) {
+  await fetch(base, { cache: 'reload' }).catch(() => { });
+  toast('新しいバージョンに更新します…');
+  setTimeout(() => location.replace(base), 600);
+}
+async function checkUpdate() {
   if (location.protocol === 'file:') return;
+  lastUpdCheck = Date.now();
   try {
     const base = location.href.split('#')[0].split('?')[0];
     const r = await fetch(base + '?t=' + Date.now(), { cache: 'no-store' });
@@ -1196,12 +1204,12 @@ window.addEventListener('storage', e => { if (e.key === KEY) { S = load(); rende
     if (!m || m[1] === APP_VERSION) { sessionStorage.removeItem('boote-upd'); return; }
     if (sessionStorage.getItem('boote-upd') === m[1]) return;
     sessionStorage.setItem('boote-upd', m[1]);
-    await fetch(base, { cache: 'reload' }).catch(() => { });
-    if (location.search) await fetch(location.href.split('#')[0], { cache: 'reload' }).catch(() => { });
-    toast('新しいバージョンに更新します…');
-    setTimeout(() => location.replace(base), 600);
+    if (idle()) applyUpdate(base); else updPending = base;
   } catch (e) { console.warn('update check', e); }
-})();
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - lastUpdCheck > 120000) checkUpdate(); });
+setInterval(() => { if (updPending && idle()) { const b = updPending; updPending = null; applyUpdate(b); } }, 3000);
+checkUpdate();
 
 render();
 </script>
