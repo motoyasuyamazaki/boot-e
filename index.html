@@ -159,6 +159,7 @@ label.f{display:block;font-size:13px;color:var(--mut);margin:12px 0 4px}
 .stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px}
 .stat .v{font-size:24px;font-weight:700}
 .stat .k{font-size:12px;color:var(--mut)}
+details.qfold{background:none;border:0;padding:0 4px;margin:6px 0}
 details{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 14px;margin:10px 0}
 summary{font-weight:700;cursor:pointer;padding:4px 0}
 .toast{position:fixed;left:50%;top:calc(66px + env(safe-area-inset-top));transform:translateX(-50%);z-index:50;background:var(--hero-bg);color:var(--hero-ink);padding:10px 16px;border-radius:12px;font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.2);max-width:90vw;opacity:0;transition:opacity .2s;pointer-events:none}
@@ -201,7 +202,7 @@ const ICON = {
 const sayBtn = (text, lang = 'en') => text ? `<button class="say" data-act="say" data-say="${esc(text)}" data-lang="${lang}" aria-label="再生">${ICON.say}</button>` : '';
 
 // ================= state (localStorage) =================
-const APP_VERSION = 'v0.1.0 (2026-12-12 16:25)';
+const APP_VERSION = 'v0.1.1 (2026-12-12 23:00)';
 const KEY = 'boote-drill-v1';
 const DEF = {
   items: [], days: {}, talk: {}, read: {}, reads: [], corr: [], scenes: [],
@@ -693,20 +694,22 @@ function vResult() {
   const perfect = r.score >= 100;
   const label = perfect ? '完璧！' : r.ok ? '合格' : r.score >= 40 ? 'もう一歩' : '要復習';
   const steps = perfect ? ['スコア', '模範解答'] : STEP6;
-  return `<div class="card"><div class="score"><span class="s ${r.ok ? 'ok' : 'ng'}">${r.score}<small>点</small></span><span class="lab ${r.ok ? 'ok' : 'ng'}">${label}</span>
-${r.used ? '<span class="xs mut">指定表現 ✓</span>' : '<span class="xs" style="color:var(--ng)">指定表現 ✗</span>'}</div>
-${S.auto ? `<div class="steps">${steps.map(s => `<div class="st">${s}</div>`).join('')}</div>` : ''}
-<div class="row" style="margin-top:8px"><button class="btn sm" data-act="replay">▶ 自動再生をもう一度</button></div></div>
+  const norm = x => String(x || '').toLowerCase().replace(/[^a-z0-9' ]/g, '').replace(/\s+/g, ' ').trim();
+  const showFix = r.fixed && norm(r.fixed) !== norm(r.ans) && norm(r.fixed) !== norm(r.model);
+  const hasIss = (r.issues || []).length;
+  return `<div class="card" style="padding:12px 16px"><div class="score"><span class="s ${r.ok ? 'ok' : 'ng'}" style="font-size:40px">${r.score}<small>点</small></span><span class="lab ${r.ok ? 'ok' : 'ng'}">${label}</span>
+${r.used ? '<span class="xs mut">指定表現 ✓</span>' : '<span class="xs" style="color:var(--ng)">指定表現 ✗</span>'}<button class="say" style="margin-left:auto" data-act="replay" aria-label="自動再生をもう一度">${ICON.play}</button></div>
+${S.auto ? `<div class="steps" style="margin:10px 0 0">${steps.map(s => `<div class="st">${s}</div>`).join('')}</div>` : ''}</div>
+<details class="qfold"><summary class="sm">問題を見る</summary><div style="padding:4px 0 6px">${markJa(q.ja, q.mark)}</div></details>
 <div class="card">
-<div class="blk"><div class="h">問題</div><div>${markJa(q.ja, q.mark)}</div></div>
-<div class="blk"><div class="h">あなたの回答</div><div class="en">${r.ans ? esc(r.ans) : '<span class="mut">（なし）</span>'}</div></div>
-${r.fixed && r.fixed.trim() !== r.ans.trim() ? `<div class="blk"><div class="h">直すと</div><div class="row"><div class="en" style="flex:1">${esc(r.fixed)}</div>${sayBtn(r.fixed)}</div></div>` : ''}
-<div class="blk"><div class="h">模範解答</div><div class="row"><div class="en" style="flex:1"><b>${esc(r.model)}</b></div>${sayBtn(r.model)}</div></div>
 <div class="blk"><div class="h">指定表現</div><div class="row"><div style="flex:1"><b class="en">${esc(q.target)}</b><div class="sm mut">${esc(it.targetJa || it.ja || '')}${it.note ? ' ／ ' + esc(it.note) : ''}</div></div>${sayBtn(q.target)}</div></div>
+<div class="blk"><div class="h">模範解答</div><div class="row"><div class="en" style="flex:1"><b>${esc(r.model)}</b></div>${sayBtn(r.model)}</div></div>
 </div>
-${r.issues?.length ? `<h3>どこが不自然？</h3><ul class="iss">${r.issues.map(i => `<li><b>${esc(i.point)}</b> — ${esc(i.why)}</li>`).join('')}</ul>` : ''}
-${r.grammar?.length ? `<h3>文法の整理</h3><div class="gram">${r.grammar.map(g => `<div>・${esc(g)}</div>`).join('')}</div>` : ''}
-${explainText(r) ? `<div style="margin-top:10px"><button class="btn sm" data-act="explain">${ICON.say.replace('<svg', '<svg style="width:16px;height:16px;fill:currentColor"')} 解説を聞く</button></div>` : ''}
+${!perfect ? `<h3>どこが不自然？</h3>
+<div class="card" style="padding:10px 14px"><div class="h xs mut" style="font-weight:700">あなたの回答</div><div>${r.ans ? esc(r.ans) : '<span class="mut">（なし）</span>'}</div>
+${showFix ? `<div class="row" style="margin-top:6px"><div style="flex:1"><span class="xs" style="color:var(--ok);font-weight:700">あなたの文を直すと</span><br>${esc(r.fixed)}</div>${sayBtn(r.fixed)}</div>` : ''}</div>
+${hasIss ? `<ul class="iss">${r.issues.map(i => `<li><b>${esc(i.point)}</b> — ${esc(i.why)}</li>`).join('')}</ul>` : ''}` : ''}
+${r.grammar?.length ? `<div class="row" style="justify-content:space-between;margin:18px 0 8px"><h3 style="margin:0">文法の整理</h3>${explainText(r) ? `<button class="mini" data-act="explain">▶ 解説を聞く</button>` : ''}</div><div class="gram">${r.grammar.map(g => `<div>・${esc(g)}</div>`).join('')}</div>` : ''}
 <div class="btmbar"><button class="btn sub" style="min-width:104px" data-act="retry">もう一度言う</button><button class="btn pri go" data-act="next">次へ</button></div>
 <div class="grid2" style="margin-top:10px"><button class="btn sm" data-act="alt" data-arg="new">同じ表現で別の問題</button><button class="btn sm" data-act="alt" data-arg="up">レベルアップ問題</button></div>`;
 }
