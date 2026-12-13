@@ -102,6 +102,8 @@ label.f{display:block;font-size:13px;color:var(--mut);margin:12px 0 4px}
 .ansrow textarea{flex:1;font-size:17px}
 .micbtn{width:56px;flex:none;border-radius:14px;border:1px solid var(--line);background:var(--card);display:grid;place-items:center;color:var(--mut)}
 .micbtn svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.mcol{display:flex;flex-direction:column;gap:6px;flex:none}.mcol .micbtn{flex:1;min-height:56px}
+.undobtn{width:56px;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--mut);font-size:18px;line-height:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px}.undobtn small{font-size:10px}
 .micbtn.on{background:var(--ac);color:var(--acink);border-color:var(--ac)}
 .btmbar{display:flex;gap:10px;margin-top:14px}
 .btmbar .pass{min-width:104px}
@@ -202,7 +204,7 @@ const ICON = {
 const sayBtn = (text, lang = 'en') => text ? `<button class="say" data-act="say" data-say="${esc(text)}" data-lang="${lang}" aria-label="再生">${ICON.say}</button>` : '';
 
 // ================= state (localStorage) =================
-const APP_VERSION = 'v0.1.8 (2026-12-13 00:10)';
+const APP_VERSION = 'v0.1.9 (2026-12-13 22:50)';
 const KEY = 'boote-drill-v1';
 const DEF = {
   items: [], days: {}, talk: {}, read: {}, reads: [], corr: [], scenes: [],
@@ -401,36 +403,63 @@ const say = (text, lang = 'en', label) => playSeq([{ text, lang }], { label: lab
 
 // ================= Speech recognition =================
 const SRC = window.SpeechRecognition || window.webkitSpeechRecognition;
+const join = (a, b) => [a, b].map(x => (x || '').trim()).filter(Boolean).join(' ');
 const mic = {
-  rec: null, on: false, targetId: '', text: '', base: '',
+  rec: null, on: false, targetId: '', text: '', base: '', skip: 0, res: [], fin: 0, stack: [], writing: false,
   start(id, lang = 'en-US') {
+    if (this.targetId !== id) this.stack = [];
     this.targetId = id;
     if (!SRC) { updMicUI(); return; }
     if (this.rec) { try { this.rec.abort(); } catch { } this.rec = null; }
     stopAudio();
     const el = document.getElementById(id);
-    this.base = el ? el.value.trim() : '';
+    this.base = el ? el.value.trim() : ''; this.skip = 0; this.res = []; this.fin = 0;
     const r = new SRC(); r.lang = lang; r.interimResults = true; r.continuous = true; r.maxAlternatives = 1;
     r.onresult = e => {
-      let t = ''; for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript;
-      const v = ((this.base ? this.base + ' ' : '') + t.trim()).trim(); this.text = v;
-      const tg = document.getElementById(this.targetId);
-      if (tg) { tg.value = v; tg.dispatchEvent(new Event('input', { bubbles: true })); }
+      this.res = [...e.results].map(x => ({ t: x[0].transcript.trim(), f: x.isFinal }));
+      const fins = this.res.slice(this.skip).filter(x => x.f).map(x => x.t);
+      while (fins.length > this.fin) { this.stack.push(join(this.base, fins.slice(0, this.fin).join(' '))); this.fin++; }
+      this.write(this.current());
     };
     r.onend = () => { if (this.rec === r) { this.rec = null; this.on = false; updMicUI(); } };
     r.onerror = e => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') toast('マイクの使用が許可されていません'); };
     try { r.start(); this.rec = r; this.on = true; } catch (e) { this.on = false; }
     updMicUI();
   },
+  current() { return join(this.base, this.res.slice(this.skip).map(x => x.t).join(' ')); },
+  write(v) {
+    this.text = v; const tg = document.getElementById(this.targetId);
+    if (tg) { this.writing = true; tg.value = v; tg.dispatchEvent(new Event('input', { bubbles: true })); this.writing = false; }
+  },
+  // 直前の発話だけを取り消す。マイクは止めずに、そのまま続けて話せる
+  undo(id) {
+    const el = document.getElementById(id); if (!el) return;
+    let v;
+    if (this.on && this.targetId === id) {
+      const seg = this.res.slice(this.skip);
+      if (seg.length) {
+        v = join(this.base, seg.slice(0, -1).map(x => x.t).join(' '));
+        if (seg[seg.length - 1].f) this.stack.pop();
+      } else v = this.stack.pop() ?? '';
+      this.base = v; this.skip = this.res.length; this.fin = 0;
+    } else {
+      v = (this.targetId === id ? this.stack.pop() : null) ?? dropLast(el.value);
+    }
+    this.targetId = id; this.write(v);
+    toast(v ? '直前の入力を取り消しました' : '入力を空にしました');
+  },
+  // キーボードで書き足したときは、その内容を土台にして音声を続ける
+  typed(el) { if (this.on && this.targetId === el.id && !this.writing) { this.base = el.value.trim(); this.skip = this.res.length; this.fin = 0; } },
   stop() { const r = this.rec; this.rec = null; this.on = false; if (r) { try { r.stop(); } catch { } } updMicUI(); },
 };
+function dropLast(t) { t = (t || '').trim(); const m = /^(.*[.?!。？！])\s*[^.?!。？！]+[.?!。？！]?$/s.exec(t); return m ? m[1].trim() : ''; }
 function updMicUI() {
   $$('[data-mic]').forEach(b => b.classList.toggle('on', mic.on && mic.targetId === b.dataset.mic));
   const bn = $('#micbanner'); if (!bn) return;
   if (!SRC) { bn.className = 'micb'; bn.innerHTML = '<span class="d"></span>この端末は音声認識に未対応です。キーボードで入力してください'; return; }
   if (mic.on && mic.targetId === 'ans') {
     bn.className = 'micb on';
-    bn.innerHTML = '<span class="d"></span>● 音声読み取り中… 英語で話してください<span class="wave"><i></i><i></i><i></i><i></i><i></i></span>';
+    bn.innerHTML = '<span class="d"></span>音声読み取り中… 英語で話してください<span class="wave"><i></i><i></i><i></i><i></i><i></i></span>';
   } else { bn.className = 'micb'; bn.innerHTML = '<span class="d"></span>マイク停止中 — 右のマイクボタンで再開できます'; }
 }
 
@@ -728,7 +757,7 @@ function vQuestion() {
 <div class="qcard"><div class="qja" id="qja">${q ? markJa(q.ja, q.mark) : '<span class="spin"></span> <span class="mut">問題を準備中…</span>'}</div>
 ${q ? `<div style="margin-top:10px">${PR.hint ? `<span class="mut sm">指定表現：</span><b>${esc(q.target)}</b>` : '<button class="mini" data-act="hint">ヒントを見る</button>'}</div>` : ''}</div>
 <div class="ansrow"><textarea id="ans" data-in="draft" rows="3" placeholder="英語で話すか、入力してください" autocapitalize="off" autocomplete="off" spellcheck="false">${esc(PR.draft)}</textarea>
-<button class="micbtn" data-mic="ans" data-act="mic" data-arg="ans" aria-label="マイク">${ICON.mic}</button></div>
+<div class="mcol"><button class="micbtn" data-mic="ans" data-act="mic" data-arg="ans" aria-label="マイク">${ICON.mic}</button><button class="undobtn" data-act="undo" data-arg="ans" aria-label="取り消し">↶<small>取消</small></button></div></div>
 <div class="btmbar">${PR.busy ? '<div class="btn full" style="flex:1"><span class="spin"></span> 採点中…</div>' :
       `<button class="btn sub pass" data-act="pass" ${q ? '' : 'disabled'}>パス</button><button class="btn pri go" data-act="check" ${q ? '' : 'disabled'}>答え合わせ</button>`}</div>`;
 }
@@ -828,7 +857,7 @@ ${d.used?.length ? `<div class="xs mut">下線 = 組み込まれた登録表現�
 ${(q.choices || []).map((c, ci) => `<button class="choice ${a !== undefined ? (ci === +q.answer ? 'ok' : ci === a ? 'ng' : '') : ''}" data-act="rdq" data-arg="${qi}:${ci}" ${a !== undefined ? 'disabled' : ''}>${'ABCD'[ci]}. ${esc(c)}</button>`).join('')}
 ${a !== undefined ? `<div class="sm" style="margin-top:6px"><b style="color:${a === +q.answer ? 'var(--ok)' : 'var(--ng)'}">${a === +q.answer ? '正解！' : '不正解'}</b> ${esc(q.why)}</div>` : ''}</div>`; }).join('')}
 <h3>英語で1〜2文に要約</h3>
-<div class="ansrow"><textarea id="rdsum" data-in="rdsum" rows="3" placeholder="Summarize the article in 1-2 sentences.">${esc(RD.sum)}</textarea><button class="micbtn" data-mic="rdsum" data-act="mic" data-arg="rdsum">${ICON.mic}</button></div>
+<div class="ansrow"><textarea id="rdsum" data-in="rdsum" rows="3" placeholder="Summarize the article in 1-2 sentences.">${esc(RD.sum)}</textarea><div class="mcol"><button class="micbtn" data-mic="rdsum" data-act="mic" data-arg="rdsum">${ICON.mic}</button><button class="undobtn" data-act="undo" data-arg="rdsum" aria-label="取り消し">↶<small>取消</small></button></div></div>
 <button class="btn pri full" style="margin-top:8px" data-act="rdsumchk" ${RD.busy ? 'disabled' : ''}>${RD.busy ? '<span class="spin"></span> 添削中…' : '要約を添削してもらう'}</button>
 ${RD.sumFb ? `<div class="card"><div class="score"><span class="s ${RD.sumFb.score >= 70 ? 'ok' : 'ng'}" style="font-size:36px">${RD.sumFb.score}<small>点</small></span></div>
 <div class="blk"><div class="h">直すと</div><div class="row"><div class="en" style="flex:1">${esc(RD.sumFb.fixed)}</div>${sayBtn(RD.sumFb.fixed)}</div></div>
@@ -940,7 +969,7 @@ ${TK.mixList.length ? `<div class="xs mut" style="margin-top:6px">使ってみ�
     ? `<div class="msg ai"><div>${esc(m.en)}</div><div class="row" style="gap:2px;margin-top:4px"><button class="mini" data-act="say" data-say="${esc(m.en)}" data-lang="en">▶ 再生</button><button class="mini" data-act="tkja" data-arg="${i}">${TK.jaOpen[i] ? '訳を閉じる' : '日本語訳'}</button></div>${TK.jaOpen[i] ? `<div class="mj">${esc(m.ja)}</div>` : ''}</div>`
     : `<div class="msg me">${esc(m.en)}</div>${m.fix ? `<div class="fix"><b>自然に言うと：</b>${esc(m.fix.natural)} <button class="mini" data-act="say" data-say="${esc(m.fix.natural)}" data-lang="en">▶</button><div class="xs mut">${esc(m.fix.explain)} <button class="mini" data-act="say" data-say="${esc(m.fix.explain)}" data-lang="ja">解説を聞く</button></div></div>` : ''}`).join('')}
 ${TK.busy ? '<div class="msg ai"><span class="spin"></span></div>' : ''}</div>
-<div class="ansrow"><textarea id="tkin" data-in="tkdraft" rows="2" placeholder="英語で話すか入力">${esc(TK.draft)}</textarea><button class="micbtn" data-mic="tkin" data-act="mic" data-arg="tkin">${ICON.mic}</button></div>
+<div class="ansrow"><textarea id="tkin" data-in="tkdraft" rows="2" placeholder="英語で話すか入力">${esc(TK.draft)}</textarea><div class="mcol"><button class="micbtn" data-mic="tkin" data-act="mic" data-arg="tkin">${ICON.mic}</button><button class="undobtn" data-act="undo" data-arg="tkin" aria-label="取り消し">↶<small>取消</small></button></div></div>
 <button class="btn pri full" style="margin-top:8px" data-act="tksend" ${TK.busy ? 'disabled' : ''}>送信</button>`;
 }
 function vTalkFb() {
@@ -976,7 +1005,7 @@ ${r.explain ? `<div class="blk"><button class="btn sm" data-act="say" data-say="
 function vCorr() {
   return `<h2>添削</h2>
 <div class="seg" style="margin-bottom:8px"><button class="${CR.lang === 'en' ? 'on' : ''}" data-act="crlang" data-arg="en">音声：英語</button><button class="${CR.lang === 'ja' ? 'on' : ''}" data-act="crlang" data-arg="ja">音声：日本語</button></div>
-<div class="ansrow"><textarea id="crin" data-in="crtext" rows="4" placeholder="英文、または日英混じり文を入力（例：I want to 確認 the schedule with you.）">${esc(CR.text)}</textarea><button class="micbtn" data-mic="crin" data-act="mic" data-arg="crin">${ICON.mic}</button></div>
+<div class="ansrow"><textarea id="crin" data-in="crtext" rows="4" placeholder="英文、または日英混じり文を入力（例：I want to 確認 the schedule with you.）">${esc(CR.text)}</textarea><div class="mcol"><button class="micbtn" data-mic="crin" data-act="mic" data-arg="crin">${ICON.mic}</button><button class="undobtn" data-act="undo" data-arg="crin" aria-label="取り消し">↶<small>取消</small></button></div></div>
 <button class="btn pri full" style="margin-top:8px" data-act="crgo" ${CR.busy ? 'disabled' : ''}>${CR.busy ? '<span class="spin"></span> 添削中…' : '添削する'}</button>
 ${CR.res ? `<div class="card">${corrCard(CR.res)}</div>` : ''}
 ${S.corr.length ? `<h3>履歴</h3>${S.corr.slice(0, 30).map((r, i) => `<details><summary class="sm">${esc(r.input.slice(0, 60))}</summary>${corrCard(r)}</details>`).join('')}` : ''}`;
@@ -1088,6 +1117,7 @@ const A = {
   start: () => startSet(),
   phome: () => { PR.view = 'home'; render(); },
   hint: () => { PR.hint = true; render(); },
+  undo: id => mic.undo(id),
   mic: id => {
     if (mic.on && mic.targetId === id) { mic.stop(); return; }
     mic.start(id, id === 'crin' && CR.lang === 'ja' ? 'ja-JP' : 'en-US');
@@ -1173,7 +1203,7 @@ document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]'); if (!el || el.disabled) return;
   const fn = A[el.dataset.act]; if (fn) { e.preventDefault(); fn(el.dataset.arg, el, e); }
 });
-document.addEventListener('input', e => { const el = e.target.closest('[data-in]'); if (el) IN[el.dataset.in]?.(el.value, el); });
+document.addEventListener('input', e => { const el = e.target.closest('[data-in]'); if (!el) return; if (e.isTrusted) mic.typed(el); IN[el.dataset.in]?.(el.value, el); });
 document.addEventListener('change', e => { const el = e.target.closest('[data-ch]'); if (el) CH[el.dataset.ch]?.(el); });
 document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
