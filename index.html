@@ -204,7 +204,7 @@ const ICON = {
 const sayBtn = (text, lang = 'en') => text ? `<button class="say" data-act="say" data-say="${esc(text)}" data-lang="${lang}" aria-label="再生">${ICON.say}</button>` : '';
 
 // ================= state (localStorage) =================
-const APP_VERSION = 'v0.1.9 (2026-12-13 22:50)';
+const APP_VERSION = 'v0.2.0 (2026-12-13 23:00)';
 const KEY = 'boote-drill-v1';
 const DEF = {
   items: [], days: {}, talk: {}, read: {}, reads: [], corr: [], scenes: [],
@@ -532,7 +532,7 @@ function isInstant(it) {
   const en = (it.en || '').trim(), ja = (it.ja || '').trim();
   return (/[.?!]$/.test(en) && en.split(/\s+/).length >= 4) || /[。？！?!]$/.test(ja);
 }
-const sheetQ = it => ({ itemId: it.id, ja: it.ja, mark: it.targetJa && it.ja.includes(it.targetJa) ? it.targetJa : '', model: it.en, target: it.targetEn || it.en, src: 'sheet' });
+const sheetQ = it => ({ itemId: it.id, ja: it.ja, mark: it.targetJa && it.ja.includes(it.targetJa) ? it.targetJa : '', model: it.en, target: it.targetEn || '', src: 'sheet' });
 function markJa(ja, mark) {
   if (mark && ja.includes(mark)) { const i = ja.indexOf(mark); return esc(ja.slice(0, i)) + '<u>' + esc(mark) + '</u>' + esc(ja.slice(i + mark.length)); }
   return esc(ja);
@@ -549,10 +549,11 @@ function pickItems(n) {
   }
   return out;
 }
+const noTarget = it => !it.targetEn && /\s/.test((it.en || '').trim()) && isInstant(it);
 async function genQs(it, count, level, avoid = []) {
+  const nt = noTarget(it);
   const p = `あなたは日本人ビジネスパーソン向け「瞬間英作文」の問題作成者です。
-次の英語表現を必ず使って英訳させる問題を${count}問作ってください。
-表現: "${it.targetEn || it.en}"（意味: ${it.ja}）
+${nt ? `次の英文と同じ言い回し・文型を使う、別の場面の英訳問題を${count}問作ってください。\n元の英文: "${it.en}"（意味: ${it.ja}）` : `次の英語表現を必ず使って英訳させる問題を${count}問作ってください。\n表現: "${it.targetEn || it.en}"（意味: ${it.ja}）`}
 ジャンル: ${it.genre || '一般'} / テーマ: ${it.theme || '-'} / メモ: ${it.note || '-'}
 難易度: ${level === 'up' ? '一段階上（複文・時制・丁寧表現などを含む、14〜22語程度）' : '標準（8〜15語程度、実務や日常で自然な場面）'}
 ${avoid.length ? '次の問題文とは別の場面にすること: ' + avoid.join(' / ') : ''}
@@ -563,7 +564,7 @@ ${avoid.length ? '次の問題文とは別の場面にすること: ' + avoid.jo
 - target: model の中で実際に使った表現の形（活用形可）
 JSON形式: {"questions":[{"ja":"","mark":"","model":"","target":""}]}`;
   const j = await ai(p, { temp: 0.95 });
-  return (j.questions || []).filter(q => q.ja && q.model).map(q => ({ itemId: it.id, ja: q.ja, mark: q.ja.includes(q.mark || '\u0000') ? q.mark : '', model: q.model, target: q.target || it.targetEn || it.en, src: 'ai' }));
+  return (j.questions || []).filter(q => q.ja && q.model).map(q => ({ itemId: it.id, ja: q.ja, mark: q.ja.includes(q.mark || '\u0000') ? q.mark : '', model: q.model, target: nt ? '' : (q.target || it.targetEn || it.en), mark: nt ? '' : (q.ja.includes(q.mark || '\u0000') ? q.mark : ''), src: 'ai' }));
 }
 const needMark = it => !!(S.apiKey && it.targetEn && !it.targetJa);
 const markReq = new Map();
@@ -628,17 +629,17 @@ function openQuestion(it, mode) {
   mic.start('ans');
   const done = q => { PR.q = q; if (PR.view === 'q' && PR.item === it) { render(); } };
   if (mode === 'auto' && isInstant(it)) { done(sheetQ(it)); applyMark(it); return; }
-  getQuestion(it, mode).then(done).catch(e => { aiErr(e); done({ itemId: it.id, ja: it.ja, mark: '', model: it.en, target: it.targetEn || it.en, src: 'plain' }); });
+  getQuestion(it, mode).then(done).catch(e => { aiErr(e); done({ itemId: it.id, ja: it.ja, mark: '', model: it.en, target: noTarget(it) ? '' : (it.targetEn || it.en), src: 'plain' }); });
 }
 function localGrade(q, ans) {
   const norm = s => s.toLowerCase().replace(/[’']/g, "'").replace(/[^a-z0-9' ]+/g, ' ').replace(/\s+/g, ' ').trim();
   const a = norm(ans), m = norm(q.model), t = norm(q.target);
   if (!a) return 0;
   if (a === m) return 100;
-  const used = t.split(' ').filter(w => w.length > 2).every(w => a.includes(w.slice(0, Math.max(3, w.length - 2))));
+  const used = !t || t.split(' ').filter(w => w.length > 2).every(w => a.includes(w.slice(0, Math.max(3, w.length - 2))));
   const aw = a.split(' '), mw = m.split(' '); const ms = new Set(mw);
   const hit = aw.filter(w => ms.has(w)).length; const f1 = hit ? 2 * hit / (aw.length + mw.length) : 0;
-  return { score: Math.min(99, Math.round(f1 * 70 + (used ? 30 : 0))), used };
+  return { score: Math.min(99, Math.round(t ? f1 * 70 + (used ? 30 : 0) : f1 * 100)), used };
 }
 async function grade(q, ans) {
   if (!ans.trim()) return { score: 0, used: false, fixed: '', model: q.model, issues: [{ point: '未回答', why: '回答がありませんでした。模範解答で表現を確認しましょう。' }], grammar: [] };
@@ -646,19 +647,19 @@ async function grade(q, ans) {
     try {
       const j = await ai(`あなたは英語コーチです。日本人学習者の瞬間英作文を採点してください。
 問題文(日本語): ${q.ja}
-指定表現: "${q.target}"（日本語の下線部: ${q.mark || '-'}）
+${q.target ? `指定表現: "${q.target}"（日本語の下線部: ${q.mark || '-'}）` : '指定表現: なし（文全体の意味と自然さだけで採点する）'}
 模範解答例: ${q.model}
 学習者の回答（音声入力の文字起こし）: "${ans}"
 採点ルール:
 - 大文字・小文字、句読点、軽微な聞き取り誤差（同音異綴、冠詞の聞き落とし程度）は減点しない
-- 指定表現を使っているか（活用形・時制変化は可）を判定して used に入れる
-- 意味の正確さと文法・自然さで 0〜100 点。完全に自然で正確なら100点。指定表現を使っていなければ最大60点
+- ${q.target ? '指定表現を使っているか（活用形・時制変化は可）を判定して used に入れる' : 'used は常に true'}
+- 意味の正確さと文法・自然さで 0〜100 点。完全に自然で正確なら100点。${q.target ? '指定表現を使っていなければ最大60点' : '模範解答と言い回しが違っても、意味が正確で自然なら高得点にする'}
 - fixed: 学習者の回答を最小限直した自然な英文（直す必要がなければ回答そのまま）
-- model: 指定表現を使った最も自然な模範解答（基本は模範解答例を尊重）
+- model: ${q.target ? '指定表現を使った' : ''}最も自然な模範解答（基本は模範解答例を尊重）
 - issues: 不自然・誤りの箇所 [{"point":"該当箇所（英語）","why":"なぜ不自然か（日本語1文）"}]。なければ空配列
 - grammar: 文法・表現のポイント（日本語、各1文、2〜3個）
 JSON形式: {"score":0,"used":true,"fixed":"","model":"","issues":[],"grammar":[]}`, { temp: 0.2 });
-      return { score: Math.max(0, Math.min(100, Math.round(+j.score || 0))), used: !!j.used, fixed: j.fixed || '', model: j.model || q.model, issues: j.issues || [], grammar: j.grammar || [] };
+      return { score: Math.max(0, Math.min(100, Math.round(+j.score || 0))), used: q.target ? !!j.used : true, fixed: j.fixed || '', model: j.model || q.model, issues: j.issues || [], grammar: j.grammar || [] };
     } catch (e) { aiErr(e); }
   }
   const g = localGrade(q, ans);
@@ -679,6 +680,7 @@ async function doCheck(pass) {
   if (S.auto) playResult();
 }
 const STEP6 = ['スコア', '指定表現', '模範解答①', '解説', '表現×2', '模範解答②'];
+const STEP4 = ['スコア', '模範解答①', '解説', '模範解答②'];
 function explainText(r) {
   const a = (r.issues || []).map(i => i.why).filter(Boolean).join(' ');
   const g = (r.grammar || []).filter(Boolean);
@@ -692,6 +694,16 @@ function playResult() {
     return;
   }
   const ex = explainText(r);
+  if (!q.target) {
+    const it4 = [
+      { text: `${r.score}点。`, lang: 'ja', label: '① スコア', s: 0 },
+      { text: r.model, lang: 'en', label: '② 模範解答（1回目）', s: 1 },
+      { text: ex, lang: 'ja', label: '③ 解説', s: 2 },
+      { text: r.model, lang: 'en', label: '④ 模範解答（仕上げ）', s: 3 },
+    ];
+    playSeq(it4, { label: '自動再生', onStep: i => setStep(i >= it4.length ? 4 : it4[i].s) });
+    return;
+  }
   const items = [
     { text: `${r.score}点。`, lang: 'ja', label: '① スコア', s: 0 },
     { text: q.target, lang: 'en', label: '② 指定表現', s: 1 },
@@ -755,7 +767,7 @@ function vQuestion() {
 <div class="prog"><i style="width:${s ? (s.idx / s.list.length * 100) : 0}%"></i></div>
 <div class="micb" id="micbanner"></div>
 <div class="qcard"><div class="qja" id="qja">${q ? markJa(q.ja, q.mark) : '<span class="spin"></span> <span class="mut">問題を準備中…</span>'}</div>
-${q ? `<div style="margin-top:10px">${PR.hint ? `<span class="mut sm">指定表現：</span><b>${esc(q.target)}</b>` : '<button class="mini" data-act="hint">ヒントを見る</button>'}</div>` : ''}</div>
+${q && q.target ? `<div style="margin-top:10px">${PR.hint ? `<span class="mut sm">指定表現：</span><b>${esc(q.target)}</b>` : '<button class="mini" data-act="hint">ヒントを見る</button>'}</div>` : ''}</div>
 <div class="ansrow"><textarea id="ans" data-in="draft" rows="3" placeholder="英語で話すか、入力してください" autocapitalize="off" autocomplete="off" spellcheck="false">${esc(PR.draft)}</textarea>
 <div class="mcol"><button class="micbtn" data-mic="ans" data-act="mic" data-arg="ans" aria-label="マイク">${ICON.mic}</button><button class="undobtn" data-act="undo" data-arg="ans" aria-label="取り消し">↶<small>取消</small></button></div></div>
 <div class="btmbar">${PR.busy ? '<div class="btn full" style="flex:1"><span class="spin"></span> 採点中…</div>' :
@@ -765,25 +777,25 @@ function vResult() {
   const r = PR.res, q = PR.q; const it = S.items.find(i => i.id === q.itemId) || PR.item || {};
   const perfect = r.score >= 100;
   const label = perfect ? '完璧！' : r.ok ? '合格' : r.score >= 40 ? 'もう一歩' : '要復習';
-  const steps = perfect ? ['スコア', '模範解答'] : STEP6;
+  const steps = perfect ? ['スコア', '模範解答'] : q.target ? STEP6 : STEP4;
   const norm = x => String(x || '').toLowerCase().replace(/[^a-z0-9' ]/g, '').replace(/\s+/g, ' ').trim();
   const showFix = r.fixed && norm(r.fixed) !== norm(r.ans) && norm(r.fixed) !== norm(r.model);
   const hasIss = (r.issues || []).length;
   return `<div class="card" style="padding:12px 16px"><div class="score"><span class="s ${r.ok ? 'ok' : 'ng'}" style="font-size:40px">${r.score}<small>点</small></span><span class="lab ${r.ok ? 'ok' : 'ng'}">${label}</span>
-${r.used ? '<span class="xs mut">指定表現 ✓</span>' : '<span class="xs" style="color:var(--ng)">指定表現 ✗</span>'}<button class="say" style="margin-left:auto" data-act="replay" aria-label="自動再生をもう一度">${ICON.play}</button></div>
+${!q.target ? '' : r.used ? '<span class="xs mut">指定表現 ✓</span>' : '<span class="xs" style="color:var(--ng)">指定表現 ✗</span>'}<button class="say" style="margin-left:auto" data-act="replay" aria-label="自動再生をもう一度">${ICON.play}</button></div>
 ${S.auto ? `<div class="steps" style="margin:10px 0 0">${steps.map(s => `<div class="st">${s}</div>`).join('')}</div>` : ''}</div>
 <details class="qfold"><summary class="sm">問題を見る</summary><div style="padding:4px 0 6px">${markJa(q.ja, q.mark)}</div></details>
 <div class="card">
-<div class="blk"><div class="h">指定表現</div><div class="row"><div style="flex:1"><b class="en">${esc(q.target)}</b><div class="sm mut">${esc(it.targetJa || it.ja || '')}${it.note ? ' ／ ' + esc(it.note) : ''}</div></div>${sayBtn(q.target)}</div></div>
+${q.target ? `<div class="blk"><div class="h">指定表現</div><div class="row"><div style="flex:1"><b class="en">${esc(q.target)}</b><div class="sm mut">${esc(it.targetJa || it.ja || '')}${it.note ? ' ／ ' + esc(it.note) : ''}</div></div>${sayBtn(q.target)}</div></div>` : ''}
 <div class="blk"><div class="h">あなたの回答</div><div class="en">${r.ans ? esc(r.ans) : '<span class="mut">（なし）</span>'}</div></div>
-<div class="blk"><div class="h">模範解答</div><div class="row"><div class="en" style="flex:1"><b>${esc(r.model)}</b></div>${sayBtn(r.model)}</div></div>
+<div class="blk"><div class="h">模範解答</div><div class="row"><div class="en" style="flex:1"><b>${esc(r.model)}</b>${!q.target && it.note ? `<div class="sm mut">${esc(it.note)}</div>` : ''}</div>${sayBtn(r.model)}</div></div>
 </div>
 ${!perfect && (showFix || hasIss) ? `<h3>どこが不自然？</h3>
 ${showFix ? `<div class="card" style="padding:10px 14px"><div class="row"><div style="flex:1"><span class="xs" style="color:var(--ok);font-weight:700">あなたの文を直すと</span><br>${esc(r.fixed)}</div>${sayBtn(r.fixed)}</div></div>` : ''}
 ${hasIss ? `<ul class="iss">${r.issues.map(i => `<li><b>${esc(i.point)}</b> — ${esc(i.why)}</li>`).join('')}</ul>` : ''}` : ''}
 ${r.grammar?.length ? `<div class="row" style="justify-content:space-between;margin:18px 0 8px"><h3 style="margin:0">文法の整理</h3>${explainText(r) ? `<button class="mini" data-act="explain">▶ 解説を聞く</button>` : ''}</div><div class="gram">${r.grammar.map(g => `<div>・${esc(g)}</div>`).join('')}</div>` : ''}
 <div class="btmbar"><button class="btn sub" style="min-width:104px" data-act="retry">もう一度言う</button><button class="btn pri go" data-act="next">次へ</button></div>
-<div class="grid2" style="margin-top:10px"><button class="btn sm" data-act="alt" data-arg="new">同じ表現で別の問題</button><button class="btn sm" data-act="alt" data-arg="up">レベルアップ問題</button></div>`;
+<div class="grid2" style="margin-top:10px"><button class="btn sm" data-act="alt" data-arg="new">${q.target ? '同じ表現で別の問題' : '似た文で別の問題'}</button><button class="btn sm" data-act="alt" data-arg="up">レベルアップ問題</button></div>`;
 }
 function vSummary() {
   const s = PR.set; const avg = Math.round(s.scores.reduce((a, b) => a + (b || 0), 0) / Math.max(1, s.list.length));
