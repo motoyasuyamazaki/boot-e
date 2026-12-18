@@ -162,6 +162,15 @@ label.f{display:block;font-size:13px;color:var(--mut);margin:12px 0 4px}
 .stat .v{font-size:24px;font-weight:700}
 .stat .k{font-size:12px;color:var(--mut)}
 details.qfold{background:none;border:0;padding:0 4px;margin:6px 0}
+details.sec{padding:0;margin:10px 0;overflow:hidden}
+details.sec summary{list-style:none;display:flex;align-items:center;gap:10px;padding:14px 16px}
+details.sec summary::-webkit-details-marker{display:none}
+details.sec summary::after{content:"";width:8px;height:8px;border-right:2px solid var(--mut);border-bottom:2px solid var(--mut);transform:rotate(45deg);margin:-4px 2px 0 0;transition:transform .2s}
+details.sec[open] summary::after{transform:rotate(-135deg);margin-top:4px}
+details.sec .sn{margin-left:auto;font-size:13px;color:var(--mut);font-weight:400;text-align:right}
+details.sec .sb{padding:0 16px 12px;border-top:1px solid var(--line)}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.stat .v small{font-size:13px;margin-left:2px;font-weight:500}
 details{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 14px;margin:10px 0}
 summary{font-weight:700;cursor:pointer;padding:4px 0}
 .toast{position:fixed;left:50%;top:calc(66px + env(safe-area-inset-top));transform:translateX(-50%);z-index:50;background:var(--hero-bg);color:var(--hero-ink);padding:10px 16px;border-radius:12px;font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.2);max-width:90vw;opacity:0;transition:opacity .2s;pointer-events:none}
@@ -204,7 +213,7 @@ const ICON = {
 const sayBtn = (text, lang = 'en') => text ? `<button class="say" data-act="say" data-say="${esc(text)}" data-lang="${lang}" aria-label="再生">${ICON.say}</button>` : '';
 
 // ================= state (localStorage) =================
-const APP_VERSION = 'v0.2.1 (2026-12-19 06:50)';
+const APP_VERSION = 'v0.2.2 (2026-12-19 07:00)';
 const KEY = 'boote-drill-v1';
 const DEF = {
   items: [], days: {}, talk: {}, read: {}, reads: [], corr: [], scenes: [],
@@ -521,7 +530,7 @@ async function syncSheets() {
 }
 
 // ================= UI state =================
-const UI = { tab: 'practice', regq: '', regType: 'all', regGenre: 'すべて', syncing: false, cache: null };
+const UI = { recTab: 'rec', open: {}, weakAll: false, tab: 'practice', regq: '', regType: 'all', regGenre: 'すべて', syncing: false, cache: null };
 const PR = { view: 'home', genre: 'すべて', set: null, q: null, res: null, draft: '', first: true, busy: false, hint: false, item: null };
 const RD = { view: 'setup', genre: 'ビジネス', scene: '', theme: '', len: 'ふつう', level: 'ふつう', embed: true, doc: null, ja: 'none', quiz: {}, sum: '', sumFb: null, busy: false, hl: -1 };
 const TK = { view: 'setup', mode: 'scene', sceneId: '', theme: '自己紹介', level: 'ふつう', mix: true, msgs: [], fb: null, busy: false, job: '', draft: '', jaOpen: {}, mixList: [] };
@@ -1054,59 +1063,59 @@ function heatmap() {
   return `<div class="heat" style="grid-template-columns:repeat(14,1fr)">${cells.join('')}</div>`;
 }
 function vRec() {
-  const weak = S.items.filter(i => i.ng > 0).sort((a, b) => (b.ng - b.ok * .5) - (a.ng - a.ok * .5)).slice(0, 10);
+  const tab = UI.recTab || 'rec';
+  const top = `<div class="seg" style="margin:4px 0 14px">${[['rec', '記録'], ['set', '設定']].map(([k, v]) => `<button class="${tab === k ? 'on' : ''}" data-act="rectab" data-arg="${k}">${v}</button>`).join('')}</div>`;
+  return top + (tab === 'rec' ? vRecords() : vSettings());
+}
+function vRecords() {
+  const weakAll = S.items.filter(i => i.ng > 0).sort((a, b) => (b.ng - b.ok * .5) - (a.ng - a.ok * .5)).slice(0, 10);
+  const weak = UI.weakAll ? weakAll : weakAll.slice(0, 5);
   const stat = (v, k) => `<div class="stat"><div class="v">${v}</div><div class="k">${k}</div></div>`;
+  const row = (k, v) => `<div class="setrow"><div>${k}</div><b>${v}</b></div>`;
+  return `<div class="grid3">${stat(streak() + '<small>日</small>', '連続日数')}${stat(bestStreak() + '<small>日</small>', '自己ベスト')}${stat(sum(S.days) + '<small>問</small>', '解いた問題')}</div>
+<h3>最近14週間</h3><div class="card" style="padding:12px">${heatmap()}</div>
+<h3>苦手な表現</h3>${weak.length ? `<div class="list">${weak.map((i, k) => `<div class="it"><b style="width:22px;color:var(--mut)">${k + 1}</b><div class="t"><div class="e">${esc(i.targetEn || i.en)}</div><div class="j">${esc(i.ja)}</div></div><div class="okng"><span class="o">○${i.ok}</span> / <span class="x">×${i.ng}</span></div></div>`).join('')}</div>
+${weakAll.length > 5 ? `<button class="mini" style="margin-top:6px" data-act="weakall">${UI.weakAll ? '上位5件だけ表示' : `すべて表示（${weakAll.length}件）`}</button>` : ''}` : '<div class="empty sm">まだありません</div>'}
+${sec('stats', 'その他の記録', '', `${row('練習した日', Object.keys(S.days).length + '日')}${row('読んだ英文', sum(S.read) + '本')}${row('トーク発言', sum(S.talk) + '回')}${row('添削', S.corr.length + '回')}${row('保存している表現', S.items.length + '件')}`)}`;
+}
+function sec(id, title, note, body) {
+  return `<details class="sec" data-sec="${id}" ${UI.open[id] ? 'open' : ''}><summary><span>${title}</span><span class="sn">${note}</span></summary><div class="sb">${body}</div></details>`;
+}
+function vSettings() {
   const seg = (k, arr, fmt = v => v + 'x') => `<div class="seg">${arr.map(v => `<button class="${S[k] === v ? 'on' : ''}" data-act="set" data-arg="${k}:${v}">${fmt(v)}</button>`).join('')}</div>`;
   const vs = ('speechSynthesis' in window) ? speechSynthesis.getVoices() : [];
   const vopt = (lang, cur) => `<option value="">自動</option>` + vs.filter(v => v.lang.startsWith(lang)).map(v => `<option ${v.name === cur ? 'selected' : ''}>${esc(v.name)}</option>`).join('');
   if (!UI.cache) { UI.cache = { tts: '…', q: '…' }; Promise.all([idb.count('tts').catch(() => '-'), idb.count('qpool').catch(() => '-')]).then(([a, b]) => { UI.cache = { tts: a, q: b }; if (UI.tab === 'rec') render(); }); }
-  return `<h2>記録</h2>
-<div class="grid2">${stat(streak() + '日', '連続日数')}${stat(bestStreak() + '日', '自己ベスト')}${stat(Object.keys(S.days).length + '日', '練習した日')}${stat(sum(S.days), '解いた問題数')}${stat(sum(S.read), '読んだ英文数')}${stat(sum(S.talk), 'トーク発言数')}${stat(S.items.length, 'フロント保存数')}${stat(S.corr.length, '添削数')}</div>
-<h3>最近14週間</h3><div class="card">${heatmap()}</div>
-<h3>苦手な表現ランキング</h3>${weak.length ? `<div class="list">${weak.map((i, k) => `<div class="it"><b style="width:22px;color:var(--mut)">${k + 1}</b><div class="t"><div class="e">${esc(i.targetEn || i.en)}</div><div class="j">${esc(i.ja)}</div></div><div class="okng"><span class="o">○${i.ok}</span> / <span class="x">×${i.ng}</span></div></div>`).join('')}</div>` : '<div class="empty sm">まだありません</div>'}
-
-<h2 style="margin-top:28px">設定</h2>
-<h3>スプレッドシート</h3>
-<button class="btn pri full" data-act="sync" ${UI.syncing ? 'disabled' : ''}>${UI.syncing ? '<span class="spin"></span> 同期中…' : 'スプシから同期する'}</button>
-<div class="xs mut" style="margin-top:4px">最終同期：${S.lastSheetSync ? new Date(S.lastSheetSync).toLocaleString('ja-JP') : 'なし'}</div>
-<details><summary>CSV URL設定</summary>
-<div class="xs mut">Googleスプレッドシート →「ファイル」→「共有」→「ウェブに公開」→ シートを選び「CSV」で発行したURLを貼り付け。列：A英語 / B日本語 / Cジャンル / Dテーマ / E下線(英) / F下線(日) / Gメモ</div>
-${[['word', '単語'], ['pv', '句動詞'], ['phrase', 'フレーズ'], ['read', '読解']].map(([k, v]) => `<label class="f">${v}（${k}）</label><input type="url" data-in="url_${k}" value="${esc(S.sheetUrls[k])}" placeholder="https://docs.google.com/.../pub?output=csv">`).join('')}
-</details>
-
-<h3>練習</h3>
-<div class="card" style="padding:4px 16px">
+  const gem = S.ttsEngine === 'gemini';
+  const urlN = ['word', 'pv', 'phrase', 'read'].filter(k => S.sheetUrls[k]).length;
+  const blk = (label, inner, last) => `<div style="padding:10px 0;${last ? '' : 'border-bottom:1px solid var(--line)'}"><div style="margin-bottom:6px">${label}</div>${inner}</div>`;
+  return `<div class="card" style="padding:12px 14px"><button class="btn pri full" data-act="sync" ${UI.syncing ? 'disabled' : ''}>${UI.syncing ? '<span class="spin"></span> 同期中…' : 'スプシから同期する'}</button>
+<div class="xs mut" style="margin-top:6px;text-align:center">最終同期：${S.lastSheetSync ? new Date(S.lastSheetSync).toLocaleString('ja-JP') : 'なし'}</div></div>
+${sec('practice', '練習', `${S.n}問・自動再生${S.auto ? 'ON' : 'OFF'}`, `
 <div class="setrow"><div>1セットの問題数</div>${seg('n', [3, 5, 10, 15], v => v + '問')}</div>
-<div class="setrow"><div>採点後の連続自動再生</div><label class="tgl"><input type="checkbox" data-ch="auto" ${S.auto ? 'checked' : ''}><span></span></label></div>
-</div>
-
-<h3>音声</h3>
-<div class="card" style="padding:4px 16px">
-<div style="padding:10px 0;border-bottom:1px solid var(--line)"><div style="margin-bottom:6px">英語の再生スピード</div>${seg('rateEn', [0.8, 1, 1.2, 1.5], v => v.toFixed(1) + 'x')}</div>
-<div style="padding:10px 0;border-bottom:1px solid var(--line)"><div style="margin-bottom:6px">日本語の再生スピード</div>${seg('rateJa', [1, 1.25, 1.5, 1.75, 2], v => (v % 1 ? v : v.toFixed(1)) + 'x')}</div>
-<div style="padding:10px 0;border-bottom:1px solid var(--line)"><div style="margin-bottom:6px">読み上げエンジン</div><div class="seg"><button class="${S.ttsEngine === 'gemini' ? 'on' : ''}" data-act="set" data-arg="ttsEngine:gemini">Gemini TTS</button><button class="${S.ttsEngine === 'device' ? 'on' : ''}" data-act="set" data-arg="ttsEngine:device">端末標準</button></div></div>
-${S.ttsEngine === 'gemini' ? `<div style="padding:10px 0"><div style="margin-bottom:6px">Gemini の声</div><div class="chips">${['Kore', 'Puck', 'Zephyr', 'Aoede', 'Fenrir'].map(v => `<button class="chip ${S.gvoice === v ? 'on' : ''}" data-act="set" data-arg="gvoice:${v}">${v}</button>`).join('')}</div>${S.apiKey ? '' : '<div class="xs" style="color:var(--ng);margin-top:6px">APIキー未設定のため端末標準の音声で再生されます</div>'}</div>`
+<div class="setrow"><div>採点後の連続自動再生</div><label class="tgl"><input type="checkbox" data-ch="auto" ${S.auto ? 'checked' : ''}><span></span></label></div>`)}
+${sec('voice', '音声', `${gem ? S.gvoice : '端末標準'}・英${S.rateEn.toFixed(1)}x / 日${S.rateJa}x`, `
+${blk('英語の再生スピード', seg('rateEn', [0.8, 1, 1.2, 1.5], v => v.toFixed(1) + 'x'))}
+${blk('日本語の再生スピード', seg('rateJa', [1, 1.25, 1.5, 1.75, 2], v => (v % 1 ? v : v.toFixed(1)) + 'x'))}
+${blk('読み上げエンジン', `<div class="seg"><button class="${gem ? 'on' : ''}" data-act="set" data-arg="ttsEngine:gemini">Gemini TTS</button><button class="${!gem ? 'on' : ''}" data-act="set" data-arg="ttsEngine:device">端末標準</button></div>`)}
+${gem ? blk('Gemini の声', `<div class="chips">${['Kore', 'Puck', 'Zephyr', 'Aoede', 'Fenrir'].map(v => `<button class="chip ${S.gvoice === v ? 'on' : ''}" data-act="set" data-arg="gvoice:${v}">${v}</button>`).join('')}</div>${S.apiKey ? '' : '<div class="xs" style="color:var(--ng);margin-top:6px">APIキー未設定のため端末標準の声で再生されます</div>'}`)
       : `<label class="f">英語の声</label><select data-ch="voiceEn">${vopt('en', S.voiceEn)}</select><label class="f">日本語の声</label><select data-ch="voiceJa">${vopt('ja', S.voiceJa)}</select><div style="height:10px"></div>`}
-${S.ttsEngine === 'gemini' ? `<div class="setrow"><div>解説は端末の声で読む<div class="xs mut">AIの解説だけ端末の読み上げにして費用を節約します。スコア・表現・模範解答はGeminiの声のまま</div></div><label class="tgl"><input type="checkbox" data-ch="explainDevice" ${S.explainDevice ? 'checked' : ''}><span></span></label></div>
+${gem ? `<div class="setrow"><div>解説は端末の声で読む<div class="xs mut">費用を節約。スコア・表現・模範解答はGeminiの声のまま</div></div><label class="tgl"><input type="checkbox" data-ch="explainDevice" ${S.explainDevice ? 'checked' : ''}><span></span></label></div>
 ${S.explainDevice ? `<label class="f">解説用の日本語の声</label><select data-ch="voiceJa">${vopt('ja', S.voiceJa)}</select><div style="height:10px"></div>` : ''}` : ''}
-<div class="row" style="padding:0 0 12px"><button class="btn sm" data-act="testEn">試聴（英語）</button><button class="btn sm" data-act="testJa">試聴（日本語）</button></div>
-</div>
-
-<h3>Gemini API</h3>
-<div class="card">
-<label class="f" style="margin-top:0">APIキー（この端末の localStorage にのみ保存）</label><input type="password" data-in="apiKey" value="${esc(S.apiKey)}" placeholder="AIza..." autocomplete="off">
-<label class="f">テキストモデル</label><input type="text" data-in="model" value="${esc(S.model)}">
-<label class="f">音声モデル</label><input type="text" data-in="ttsModel" value="${esc(S.ttsModel)}">
+<div class="row" style="padding:6px 0 4px"><button class="btn sm" data-act="testEn">試聴（英語）</button><button class="btn sm" data-act="testJa">試聴（日本語）</button></div>`)}
+${sec('api', 'Gemini API', S.apiKey ? 'キー設定済み' : '<span style="color:var(--ng)">キー未設定</span>', `
+<label class="f" style="margin-top:0">APIキー（この端末にのみ保存）</label><input type="password" data-in="apiKey" value="${esc(S.apiKey)}" placeholder="AIza..." autocomplete="off">
+<label class="f">テキストモデル（採点・解説・問題作り）</label><input type="text" data-in="model" value="${esc(S.model)}">
 <label class="f">軽い作業用モデル（下線探しなど）</label><input type="text" data-in="liteModel" value="${esc(S.liteModel)}">
-<div class="xs mut" style="margin-top:6px">キーは Google AI Studio で発行できます。</div>
-</div>
-
-<h3>キャッシュ（IndexedDB）</h3>
-<div class="card" style="padding:4px 16px">
+<label class="f">音声モデル</label><input type="text" data-in="ttsModel" value="${esc(S.ttsModel)}">
+<div class="xs mut" style="margin-top:6px">キーは Google AI Studio で発行できます。</div>`)}
+${sec('sheet', 'スプレッドシートURL', `${urlN}シート設定済み`, `
+<div class="xs mut">「ファイル」→「共有」→「ウェブに公開」でCSVとして公開したURL。空欄にすると初期設定のURLに戻ります。</div>
+${[['word', '単語'], ['pv', '句動詞'], ['phrase', 'フレーズ'], ['read', '読解']].map(([k, v]) => `<label class="f">${v}（${k}）</label><input type="url" data-in="url_${k}" value="${esc(S.sheetUrls[k])}" placeholder="https://docs.google.com/.../pub?output=csv">`).join('')}`)}
+${sec('cache', 'キャッシュ', `音声 ${UI.cache.tts}件`, `
 <div class="setrow"><div>音声キャッシュ <b>${UI.cache.tts}</b> 件</div><button class="btn sm" data-act="clr" data-arg="tts">クリア</button></div>
-<div class="setrow"><div>問題プール <b>${UI.cache.q}</b> 件</div><button class="btn sm" data-act="clr" data-arg="qpool">クリア</button></div>
-</div>
-<div class="xs mut" style="text-align:center;margin-top:20px">Boot E ${APP_VERSION}<br>データはこの端末のブラウザに保存されています</div>`;
+<div class="setrow"><div>問題プール・下線 <b>${UI.cache.q}</b> 件</div><button class="btn sm" data-act="clr" data-arg="qpool">クリア</button></div>`)}
+<div class="xs mut" style="text-align:center;margin-top:20px">Boot E ${APP_VERSION}<br>データはこの端末に保存されています</div>`;
 }
 
 // ================= render / nav =================
@@ -1183,6 +1192,8 @@ const A = {
   crlang: l => { CR.lang = l; if (mic.on && mic.targetId === 'crin') mic.stop(); render(); },
   crgo: () => doCorrect(),
   // register
+  rectab: k => { UI.recTab = k; render(); window.scrollTo(0, 0); },
+  weakall: () => { UI.weakAll = !UI.weakAll; render(); },
   regtype: t => { UI.regType = t; render(); },
   reggenre: g => { UI.regGenre = g; render(); },
   // settings
@@ -1222,6 +1233,7 @@ document.addEventListener('click', e => {
   const fn = A[el.dataset.act]; if (fn) { e.preventDefault(); fn(el.dataset.arg, el, e); }
 });
 document.addEventListener('input', e => { const el = e.target.closest('[data-in]'); if (!el) return; if (e.isTrusted) mic.typed(el); IN[el.dataset.in]?.(el.value, el); });
+document.addEventListener('toggle', e => { const d = e.target; if (d.dataset && d.dataset.sec) UI.open[d.dataset.sec] = d.open; }, true);
 document.addEventListener('change', e => { const el = e.target.closest('[data-ch]'); if (el) CH[el.dataset.ch]?.(el); });
 document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
