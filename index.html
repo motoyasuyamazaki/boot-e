@@ -213,7 +213,7 @@ const ICON = {
 const sayBtn = (text, lang = 'en') => text ? `<button class="say" data-act="say" data-say="${esc(text)}" data-lang="${lang}" aria-label="再生">${ICON.say}</button>` : '';
 
 // ================= state (localStorage) =================
-const APP_VERSION = 'v0.2.2 (2026-12-19 07:00)';
+const APP_VERSION = 'v0.2.3 (2026-12-19 07:20)';
 const KEY = 'boote-drill-v1';
 const DEF = {
   items: [], days: {}, talk: {}, read: {}, reads: [], corr: [], scenes: [],
@@ -271,12 +271,12 @@ const idb = (() => {
 
 // ================= Gemini =================
 const API = 'https://generativelanguage.googleapis.com/v1beta/models';
-async function ai(prompt, { temp = 0.7, lite = false } = {}) {
+async function ai(prompt, { temp = 0.7, lite = false, image = null } = {}) {
   const model = lite ? (S.liteModel || S.model) : S.model;
   if (!S.apiKey) throw new Error('NOKEY');
   const r = await fetch(`${API}/${encodeURIComponent(model)}:generateContent`, {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': S.apiKey },
-    body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { responseMimeType: 'application/json', temperature: temp } }),
+    body: JSON.stringify({ contents: [{ role: 'user', parts: [...(image ? [{ inline_data: { mime_type: image.mime, data: image.data } }] : []), { text: prompt }] }], generationConfig: { responseMimeType: 'application/json', temperature: temp } }),
   });
   if (!r.ok) { let m = ''; try { m = (await r.json()).error?.message; } catch { } throw new Error(`Gemini ${r.status} ${m || ''}`); }
   const j = await r.json();
@@ -524,7 +524,8 @@ async function syncSheets() {
   }));
   const okTypes = new Set(); const fresh = []; const errs = [];
   res.forEach((r, i) => { if (r.status === 'fulfilled') { okTypes.add(r.value.t); fresh.push(...r.value.out); } else errs.push(types[i]); });
-  S.items = [...S.items.filter(i => !okTypes.has(i.type)), ...fresh];
+  const freshKeys = new Set(fresh.map(i => `${i.type}|${i.en.toLowerCase()}`));
+  S.items = [...S.items.filter(i => !okTypes.has(i.type) || (i.local && !freshKeys.has(`${i.type}|${i.en.toLowerCase()}`))), ...fresh];
   S.lastSheetSync = Date.now(); save(); UI.syncing = false; render();
   toast(errs.length ? `同期完了（失敗: ${errs.join(', ')}）` : `同期完了：${fresh.length}件`);
 }
@@ -1034,22 +1035,103 @@ ${S.corr.length ? `<h3>履歴</h3>${S.corr.slice(0, 30).map((r, i) => `<details>
 }
 
 // ================= Register =================
+const IM = { busy: false, list: null, genre: '', newGenre: '', theme: '', type: 'auto', err: '' };
+function shrinkImage(file, max = 1600) {
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(file); const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+      res({ mime: 'image/jpeg', data: c.toDataURL('image/jpeg', .85).split(',')[1] });
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('画像を読み込めませんでした')); };
+    img.src = url;
+  });
+}
+const keyOf = (type, en) => `${type}|${String(en).trim().toLowerCase()}`;
+async function readImage(file) {
+  if (!S.apiKey) { toast('画像の読み取りには Gemini APIキーが必要です'); return; }
+  IM.busy = true; IM.list = null; render();
+  try {
+    const image = await shrinkImage(file);
+    const j = await ai(`画像に写っている英語学習用の表現（単語・句動詞・フレーズ・英文）を読み取って一覧にしてください。
+ルール:
+- en: 英語を画像のとおりに書き写す（明らかなつづり誤りだけ直す）。見出し・ページ番号・説明文など学習対象でない文字は除く
+- ja: 画像に対応する日本語訳があればそれをそのまま書き写す。なければ自然な日本語訳を作る
+- jaFrom: 日本語訳を画像から読み取ったなら "image"、自分で訳したなら "ai"
+- type: 1語の単語なら "word"、句動詞（動詞＋前置詞/副詞）が中心なら "pv"、それ以外の熟語・フレーズ・文は "phrase"
+- targetEn: 英文の中で下線・マーカー・太字などで強調された表現があれば、その英語部分。なければ ""
+- note: 画像に補足（用法・例など）があれば短く。なければ ""
+JSON: {"items":[{"en":"","ja":"","jaFrom":"image","type":"phrase","targetEn":"","note":""}]}`, { image, temp: 0.2 });
+    IM.list = (j.items || []).filter(x => x && String(x.en || '').trim()).map(x => {
+      const type = ['word', 'pv', 'phrase'].includes(x.type) ? x.type : 'phrase';
+      const en = String(x.en).trim();
+      const dup = S.items.some(i => keyOf(i.type, i.en) === keyOf(type, en));
+      return { en, ja: String(x.ja || '').trim(), jaFrom: x.jaFrom === 'image' ? 'image' : 'ai', type, targetEn: String(x.targetEn || '').trim(), note: String(x.note || '').trim(), on: !dup, dup };
+    });
+    if (!IM.list.length) toast('英語の表現が見つかりませんでした');
+  } catch (e) { aiErr(e); IM.list = null; }
+  IM.busy = false; render();
+}
+function registerImageItems() {
+  const genre = IM.genre === '__new' ? IM.newGenre.trim() : IM.genre;
+  const xs = (IM.list || []).filter(x => x.on && x.en.trim());
+  if (!xs.length) { toast('登録する表現を選んでください'); return; }
+  xs.forEach(x => {
+    const type = IM.type === 'auto' ? x.type : IM.type;
+    const it = Object.assign(mkItem(type, x.en.trim(), x.ja.trim(), genre, IM.theme.trim(), x.targetEn && x.en.includes(x.targetEn) ? x.targetEn : '', '', x.note), { local: true });
+    const k = keyOf(type, it.en); const i = S.items.findIndex(y => keyOf(y.type, y.en) === k);
+    if (i >= 0) S.items[i] = Object.assign(S.items[i], { ja: it.ja, genre: it.genre || S.items[i].genre, theme: it.theme || S.items[i].theme, targetEn: it.targetEn || S.items[i].targetEn, note: it.note || S.items[i].note });
+    else S.items.push(it);
+  });
+  save(); toast(`${xs.length}件を登録しました`);
+  IM.list = null; IM.newGenre = ''; if (genre) { IM.genre = genre; UI.regGenre = genre; }
+  render();
+}
+function vImport() {
+  if (IM.busy) return '<div class="card" style="text-align:center"><span class="spin"></span> 画像を読み取り中…</div>';
+  if (!IM.list) return `<label class="btn full" style="margin:4px 0 12px">📷 画像から登録<input type="file" accept="image/*" data-ch="imgfile" hidden></label>`;
+  const genres = [...new Set(S.items.map(i => i.genre).filter(Boolean))];
+  const n = IM.list.filter(x => x.on).length;
+  const tsel = (v, attr) => `<select ${attr} style="width:auto;padding:6px 8px;font-size:14px">${[['phrase', 'フレーズ'], ['pv', '句動詞'], ['word', '単語']].map(([k, l]) => `<option value="${k}" ${v === k ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+  return `<div class="card">
+<div style="font-weight:700">画像から読み取った表現（${IM.list.length}件）</div>
+<div class="grid2" style="margin-top:6px">
+<div><label class="f">ジャンル</label><select data-ch="imgenre"><option value="">なし</option>${genres.map(g => `<option ${IM.genre === g ? 'selected' : ''}>${esc(g)}</option>`).join('')}<option value="__new" ${IM.genre === '__new' ? 'selected' : ''}>＋ 新規</option></select></div>
+<div><label class="f">種類</label><select data-ch="imtype"><option value="auto" ${IM.type === 'auto' ? 'selected' : ''}>自動</option>${[['phrase', 'フレーズ'], ['pv', '句動詞'], ['word', '単語']].map(([k, l]) => `<option value="${k}" ${IM.type === k ? 'selected' : ''}>全部${l}</option>`).join('')}</select></div>
+</div>
+${IM.genre === '__new' ? `<input type="text" data-in="imnewgenre" value="${esc(IM.newGenre)}" placeholder="新しいジャンル名" style="margin-top:8px">` : ''}
+<label class="f">テーマ（任意）</label><input type="text" data-in="imtheme" value="${esc(IM.theme)}" placeholder="例：教材 Unit 3">
+</div>
+${IM.list.map((x, i) => `<div class="card" style="padding:10px 12px;${x.on ? '' : 'opacity:.55'}">
+<div class="row" style="gap:6px"><input type="checkbox" data-ch="imon" data-i="${i}" ${x.on ? 'checked' : ''} style="width:20px;height:20px;accent-color:var(--ac)">
+${IM.type === 'auto' ? tsel(x.type, `data-ch="imitype" data-i="${i}"`) : ''}
+${x.dup ? '<span class="badge">登録済み</span>' : ''}<span class="badge">${x.jaFrom === 'image' ? '訳：画像から' : '訳：AI'}</span></div>
+<input type="text" data-in="imen" data-i="${i}" value="${esc(x.en)}" style="margin-top:8px">
+<input type="text" data-in="imja" data-i="${i}" value="${esc(x.ja)}" style="margin-top:6px">
+${x.targetEn ? `<div class="xs mut" style="margin-top:4px">強調部分（指定表現）：<b>${esc(x.targetEn)}</b></div>` : ''}
+${x.note ? `<div class="xs mut">メモ：${esc(x.note)}</div>` : ''}</div>`).join('')}
+<div class="btmbar"><button class="btn sub" style="min-width:104px" data-act="imcancel">やめる</button><button class="btn pri go" data-act="imsave" ${n ? '' : 'disabled'}>${n}件を登録</button></div>
+<div class="xs mut" style="margin:8px 0 16px">アプリで追加した表現はこの端末に保存され、スプシを同期しても消えません（スプシ自体には書き込まれません）。</div>`;
+}
 function regList() {
   const q = UI.regq.toLowerCase();
   const xs = S.items.filter(i => (UI.regType === 'all' || i.type === UI.regType) && (UI.regGenre === 'すべて' || i.genre === UI.regGenre) &&
     (!q || [i.en, i.ja, i.targetEn, i.note, i.genre, i.theme].some(v => (v || '').toLowerCase().includes(q))));
   if (!xs.length) return '<div class="empty">該当する表現がありません</div>';
   return `<div class="xs mut">${xs.length}件</div>` + xs.slice(0, 400).map(i => `<div class="it"><div class="t"><div class="e">${esc(i.targetEn || i.en)}</div>
-<div class="j">${i.targetEn ? esc(i.en) + '<br>' : ''}${esc(i.ja)}</div><div class="row wrap" style="gap:4px;margin-top:3px"><span class="badge">${TYPE_LABEL[i.type]}</span>${i.genre ? `<span class="badge">${esc(i.genre)}</span>` : ''}</div></div>
-<div class="okng"><span class="o">○${i.ok}</span> / <span class="x">×${i.ng}</span></div>${sayBtn(i.en)}</div>`).join('');
+<div class="j">${i.targetEn ? esc(i.en) + '<br>' : ''}${esc(i.ja)}</div><div class="row wrap" style="gap:4px;margin-top:3px"><span class="badge">${TYPE_LABEL[i.type]}</span>${i.genre ? `<span class="badge">${esc(i.genre)}</span>` : ''}${i.local ? '<span class="badge">アプリで追加</span>' : ''}</div></div>
+<div class="okng"><span class="o">○${i.ok}</span> / <span class="x">×${i.ng}</span>${i.local ? `<br><button class="mini" style="color:var(--ng);padding:0" data-act="regdel" data-arg="${i.id}">削除</button>` : ''}</div>${sayBtn(i.en)}</div>`).join('');
 }
 function vReg() {
   const genres = ['すべて', ...new Set(S.items.map(i => i.genre).filter(Boolean))];
   return `<h2>登録表現</h2>
-<input type="search" data-in="regq" value="${esc(UI.regq)}" placeholder="キーワード検索">
+${vImport()}
+${IM.list ? '' : `<input type="search" data-in="regq" value="${esc(UI.regq)}" placeholder="キーワード検索">
 <div class="seg" style="margin-top:8px">${[['all', 'すべて'], ['phrase', 'フレーズ'], ['pv', '句動詞'], ['word', '単語'], ['read', '読解']].map(([k, v]) => `<button class="${UI.regType === k ? 'on' : ''}" data-act="regtype" data-arg="${k}">${v}</button>`).join('')}</div>
 <div class="chips" style="margin-top:8px">${genres.map(g => `<button class="chip ${UI.regGenre === g ? 'on' : ''}" data-act="reggenre" data-arg="${esc(g)}">${esc(g)}</button>`).join('')}</div>
-<div class="list" id="reglist" style="margin-top:8px">${regList()}</div>`;
+<div class="list" id="reglist" style="margin-top:8px">${regList()}</div>`}`;
 }
 
 // ================= Records / Settings =================
@@ -1166,7 +1248,7 @@ const A = {
   rdja: k => { RD.ja = k; render(); },
   rdpj: i => { RD['pj' + i] = !RD['pj' + i]; render(); },
   rdq: a => { const [q, c] = a.split(':').map(Number); RD.quiz[q] = c; render(); },
-  rdadd: i => { const v = RD.doc.vocab[+i]; if (!v) return; S.items.push(mkItem(/\s/.test(v.en.trim()) ? 'phrase' : 'word', v.en, v.ja, RD.genre, '読解', '', '', '読解から保存')); save(); toast('保存しました'); render(); },
+  rdadd: i => { const v = RD.doc.vocab[+i]; if (!v) return; S.items.push(Object.assign(mkItem(/\s/.test(v.en.trim()) ? 'phrase' : 'word', v.en, v.ja, RD.genre, '読解', '', '', '読解から保存'), { local: true })); save(); toast('保存しました'); render(); },
   rdsumchk: () => checkSummary(),
   // talk
   tkopt: a => { const [k, ...v] = a.split(':'); TK[k] = v.join(':'); render(); },
@@ -1186,7 +1268,7 @@ const A = {
   tksend: () => talkSend(),
   tkja: i => { TK.jaOpen[i] = !TK.jaOpen[i]; render(); },
   tkend: () => talkEnd(),
-  tksave: i => { const p = TK.fb.phrases[+i]; S.items.push(mkItem(/\s/.test(p.en.trim()) ? 'phrase' : 'word', p.en, p.ja, 'トーク', '', '', '', 'トークから保存')); save(); toast('保存しました'); render(); },
+  tksave: i => { const p = TK.fb.phrases[+i]; S.items.push(Object.assign(mkItem(/\s/.test(p.en.trim()) ? 'phrase' : 'word', p.en, p.ja, 'トーク', '', '', '', 'トークから保存'), { local: true })); save(); toast('保存しました'); render(); },
   tkreset: () => { TK.view = 'setup'; render(); },
   // correction
   crlang: l => { CR.lang = l; if (mic.on && mic.targetId === 'crin') mic.stop(); render(); },
@@ -1194,6 +1276,9 @@ const A = {
   // register
   rectab: k => { UI.recTab = k; render(); window.scrollTo(0, 0); },
   weakall: () => { UI.weakAll = !UI.weakAll; render(); },
+  imcancel: () => { IM.list = null; render(); },
+  imsave: () => registerImageItems(),
+  regdel: id => { const it = S.items.find(i => i.id === id); if (!it || !confirm(`「${it.en}」を削除しますか？`)) return; S.items = S.items.filter(i => i.id !== id); save(); render(); },
   regtype: t => { UI.regType = t; render(); },
   reggenre: g => { UI.regGenre = g; render(); },
   // settings
@@ -1210,6 +1295,10 @@ const IN = {
   tkjob: v => { TK.job = v; },
   tkdraft: v => { TK.draft = v; },
   crtext: v => { CR.text = v; },
+  imnewgenre: v => { IM.newGenre = v; },
+  imtheme: v => { IM.theme = v; },
+  imen: (v, el) => { IM.list[+el.dataset.i].en = v; },
+  imja: (v, el) => { IM.list[+el.dataset.i].ja = v; },
   regq: v => { UI.regq = v; const l = $('#reglist'); if (l) l.innerHTML = regList(); },
   apiKey: v => { S.apiKey = v.trim(); save(); },
   model: v => { S.model = v.trim() || DEF.model; save(); },
@@ -1219,6 +1308,11 @@ const IN = {
 ['word', 'pv', 'phrase', 'read'].forEach(k => IN['url_' + k] = v => { S.sheetUrls[k] = v.trim(); save(); });
 const CH = {
   auto: el => { S.auto = el.checked; save(); },
+  imgfile: el => { const f = el.files && el.files[0]; el.value = ''; if (f) readImage(f); },
+  imgenre: el => { IM.genre = el.value; render(); },
+  imtype: el => { IM.type = el.value; render(); },
+  imon: el => { IM.list[+el.dataset.i].on = el.checked; render(); },
+  imitype: el => { IM.list[+el.dataset.i].type = el.value; },
   explainDevice: el => { S.explainDevice = el.checked; save(); render(); },
   rdembed: el => { RD.embed = el.checked; },
   rdscene: el => { RD.scene = el.value; },
