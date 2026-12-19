@@ -213,7 +213,7 @@ const ICON = {
 const sayBtn = (text, lang = 'en') => text ? `<button class="say" data-act="say" data-say="${esc(text)}" data-lang="${lang}" aria-label="再生">${ICON.say}</button>` : '';
 
 // ================= state (localStorage) =================
-const APP_VERSION = 'v0.2.5 (2026-12-19 10:30)';
+const APP_VERSION = 'v0.2.6 (2026-12-19 10:25)';
 const KEY = 'boote-drill-v1';
 const DEF = {
   items: [], days: {}, talk: {}, read: {}, reads: [], corr: [], scenes: [],
@@ -656,7 +656,7 @@ function localGrade(q, ans) {
 function isWordQ(q) { const m = String(q.model || '').trim(); const n = m.split(/\s+/).filter(Boolean).length; return n <= 1 || (n <= 3 && !/[.?!。？！]$/.test(m)); }
 async function grade(q, ans) {
   const r = await grade0(q, ans);
-  if (isWordQ(q)) r.grammar = [];
+  if (isWordQ(q)) { r.grammar = []; r.issues = []; r.fixed = ''; }
   return r;
 }
 async function grade0(q, ans) {
@@ -699,7 +699,7 @@ async function doCheck(pass) {
 }
 const STEP6 = ['スコア', '指定表現', '模範解答①', '解説', '表現×2', '模範解答②'];
 const STEP4 = ['スコア', '模範解答①', '解説', '模範解答②'];
-const STEPW = ['スコア', '正解', '解説', '正解×2'];
+const STEPW = ['スコア', '正解', '正解×2'];
 const nrm = x => String(x || '').toLowerCase().replace(/[^a-z0-9' ]/g, '').replace(/\s+/g, ' ').trim();
 // 単語の問題で、指定表現と模範解答が同じもの
 const sameTM = (q, r) => !!q.target && isWordQ(q) && nrm(q.target) === nrm((r && r.model) || q.model);
@@ -720,12 +720,12 @@ function playResult() {
     const w = [
       { text: `${r.score}点。`, lang: 'ja', label: '① スコア', s: 0 },
       { text: r.model, lang: 'en', label: '② 正解', s: 1 },
-      { text: ex, lang: 'ja', label: '③ 解説', s: 2, explain: true },
-      { text: r.model, lang: 'en', label: '④ 正解（1回目）', s: 3 },
-      { wait: 3000, s: 3 },
-      { text: r.model, lang: 'en', label: '④ 正解（2回目）', s: 3 },
+      { wait: 3000, s: 2 },
+      { text: r.model, lang: 'en', label: '③ 正解（1回目）', s: 2 },
+      { wait: 3000, s: 2 },
+      { text: r.model, lang: 'en', label: '③ 正解（2回目）', s: 2 },
     ];
-    playSeq(w, { label: '自動再生', onStep: i => setStep(i >= w.length ? 4 : w[i].s) });
+    playSeq(w, { label: '自動再生', onStep: i => setStep(i >= w.length ? 3 : w[i].s) });
     return;
   }
   if (!q.target) {
