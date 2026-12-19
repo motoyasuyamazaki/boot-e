@@ -213,7 +213,7 @@ const ICON = {
 const sayBtn = (text, lang = 'en') => text ? `<button class="say" data-act="say" data-say="${esc(text)}" data-lang="${lang}" aria-label="再生">${ICON.say}</button>` : '';
 
 // ================= state (localStorage) =================
-const APP_VERSION = 'v0.2.6 (2026-12-19 10:25)';
+const APP_VERSION = 'v0.2.7 (2026-12-19 10:35)';
 const KEY = 'boote-drill-v1';
 const DEF = {
   items: [], days: {}, talk: {}, read: {}, reads: [], corr: [], scenes: [],
@@ -629,6 +629,7 @@ function startSet() {
   const list = pickItems(S.n);
   if (!list.length) { toast('出題できる表現がありません'); return; }
   PR.set = { list, idx: 0, scores: [] };
+  PR.sess = { no: 1, done: 0, ok: 0 };
   list.forEach(it => { if (isInstant(it) && needMark(it)) aiMark(it).catch(() => { }); });
   list.slice(1).forEach(it => { if (!isInstant(it)) idb.get('qpool', it.id).then(p => { if (!p || !p.list.length) refill(it); }).catch(() => { }); });
   openQuestion(list[0], 'auto');
@@ -691,7 +692,7 @@ async function doCheck(pass) {
   const res = pass ? { score: 0, used: false, fixed: '', model: PR.q.model, issues: [{ point: 'パス', why: '今回はパスしました。模範解答で表現を確認しましょう。' }], grammar: [], passed: true } : await grade(PR.q, ans);
   res.ans = ans; res.ok = res.score >= 70 && res.used;
   const it = S.items.find(i => i.id === PR.q.itemId);
-  if (PR.first && it) { res.ok ? it.ok++ : it.ng++; it.last = Date.now(); bump('days'); PR.first = false; }
+  if (PR.first && it) { res.ok ? it.ok++ : it.ng++; it.last = Date.now(); bump('days'); PR.first = false; if (PR.sess) { PR.sess.done++; if (res.ok) PR.sess.ok++; } }
   if (PR.set) PR.set.scores[PR.set.idx] = res.score;
   save();
   PR.res = res; PR.busy = false; PR.view = 'result'; render(); window.scrollTo(0, 0);
@@ -752,7 +753,7 @@ function playResult() {
 }
 function nextQ() {
   const s = PR.set; if (!s) { PR.view = 'home'; render(); return; }
-  s.idx++;
+  s.idx++; if (PR.sess) PR.sess.no++;
   if (s.idx >= s.list.length) {
     const avg = Math.round(s.scores.reduce((a, b) => a + (b || 0), 0) / Math.max(1, s.list.length));
     const okN = s.scores.filter(x => (x || 0) >= 70).length;
@@ -796,9 +797,8 @@ ${SRC ? '' : '<div class="note">この端末は音声認識に未対応です（
 }
 function vQuestion() {
   const s = PR.set, q = PR.q, it = PR.item;
-  const pos = s ? `${s.idx + 1} / ${s.list.length}` : '';
+  const ss = PR.sess; const pos = ss ? `${ss.no}問目${ss.done ? `<span style="margin-left:10px">正解 ${ss.ok} / ${ss.done}</span>` : ''}` : '';
   return `<div class="qhead"><span>${pos}</span><span class="tag">${esc(it?.genre || TYPE_LABEL[it?.type] || '')}</span></div>
-<div class="prog"><i style="width:${s ? (s.idx / s.list.length * 100) : 0}%"></i></div>
 <div class="micb" id="micbanner"></div>
 <div class="qcard"><div class="qja" id="qja">${q ? markJa(q.ja, q.mark) : '<span class="spin"></span> <span class="mut">問題を準備中…</span>'}</div>
 ${q && q.target && !sameTM(q) ? `<div style="margin-top:10px">${PR.hint ? `<span class="mut sm">指定表現：</span><b>${esc(q.target)}</b>` : '<button class="mini" data-act="hint">ヒントを見る</button>'}</div>` : ''}</div>
