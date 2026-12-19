@@ -213,7 +213,7 @@ const ICON = {
 const sayBtn = (text, lang = 'en') => text ? `<button class="say" data-act="say" data-say="${esc(text)}" data-lang="${lang}" aria-label="再生">${ICON.say}</button>` : '';
 
 // ================= state (localStorage) =================
-const APP_VERSION = 'v0.2.4 (2026-12-19 10:20)';
+const APP_VERSION = 'v0.2.5 (2026-12-19 10:30)';
 const KEY = 'boote-drill-v1';
 const DEF = {
   items: [], days: {}, talk: {}, read: {}, reads: [], corr: [], scenes: [],
@@ -682,7 +682,7 @@ JSON形式: {"score":0,"used":true,"fixed":"","model":"","issues":[],"grammar":[
   }
   const g = localGrade(q, ans);
   if (g === 100) return { score: 100, used: true, fixed: ans, model: q.model, issues: [], grammar: [] };
-  return { score: g.score, used: g.used, fixed: '', model: q.model, issues: g.used ? [] : [{ point: q.target, why: '指定表現が使われていないようです。' }], grammar: ['（APIキー未設定のため簡易採点です）'], local: true };
+  return { score: g.score, used: g.used, fixed: '', model: q.model, issues: sameTM(q) ? [{ point: ans, why: `正解は ${q.model} です。` }] : g.used ? [] : [{ point: q.target, why: '指定表現が使われていないようです。' }], grammar: ['（APIキー未設定のため簡易採点です）'], local: true };
 }
 async function doCheck(pass) {
   if (!PR.q || PR.busy) return;
@@ -699,6 +699,10 @@ async function doCheck(pass) {
 }
 const STEP6 = ['スコア', '指定表現', '模範解答①', '解説', '表現×2', '模範解答②'];
 const STEP4 = ['スコア', '模範解答①', '解説', '模範解答②'];
+const STEPW = ['スコア', '正解', '解説', '正解×2'];
+const nrm = x => String(x || '').toLowerCase().replace(/[^a-z0-9' ]/g, '').replace(/\s+/g, ' ').trim();
+// 単語の問題で、指定表現と模範解答が同じもの
+const sameTM = (q, r) => !!q.target && isWordQ(q) && nrm(q.target) === nrm((r && r.model) || q.model);
 function explainText(r) {
   const a = (r.issues || []).map(i => i.why).filter(Boolean).join(' ');
   const g = (r.grammar || []).filter(Boolean);
@@ -712,6 +716,18 @@ function playResult() {
     return;
   }
   const ex = explainText(r);
+  if (sameTM(q, r)) {
+    const w = [
+      { text: `${r.score}点。`, lang: 'ja', label: '① スコア', s: 0 },
+      { text: r.model, lang: 'en', label: '② 正解', s: 1 },
+      { text: ex, lang: 'ja', label: '③ 解説', s: 2, explain: true },
+      { text: r.model, lang: 'en', label: '④ 正解（1回目）', s: 3 },
+      { wait: 3000, s: 3 },
+      { text: r.model, lang: 'en', label: '④ 正解（2回目）', s: 3 },
+    ];
+    playSeq(w, { label: '自動再生', onStep: i => setStep(i >= w.length ? 4 : w[i].s) });
+    return;
+  }
   if (!q.target) {
     const it4 = [
       { text: `${r.score}点。`, lang: 'ja', label: '① スコア', s: 0 },
@@ -785,7 +801,7 @@ function vQuestion() {
 <div class="prog"><i style="width:${s ? (s.idx / s.list.length * 100) : 0}%"></i></div>
 <div class="micb" id="micbanner"></div>
 <div class="qcard"><div class="qja" id="qja">${q ? markJa(q.ja, q.mark) : '<span class="spin"></span> <span class="mut">問題を準備中…</span>'}</div>
-${q && q.target ? `<div style="margin-top:10px">${PR.hint ? `<span class="mut sm">指定表現：</span><b>${esc(q.target)}</b>` : '<button class="mini" data-act="hint">ヒントを見る</button>'}</div>` : ''}</div>
+${q && q.target && !sameTM(q) ? `<div style="margin-top:10px">${PR.hint ? `<span class="mut sm">指定表現：</span><b>${esc(q.target)}</b>` : '<button class="mini" data-act="hint">ヒントを見る</button>'}</div>` : ''}</div>
 <div class="ansrow"><textarea id="ans" data-in="draft" rows="3" placeholder="英語で話すか、入力してください" autocapitalize="off" autocomplete="off" spellcheck="false">${esc(PR.draft)}</textarea>
 <div class="mcol"><button class="micbtn" data-mic="ans" data-act="mic" data-arg="ans" aria-label="マイク">${ICON.mic}</button><button class="undobtn" data-act="undo" data-arg="ans" aria-label="取り消し">↶<small>取消</small></button></div></div>
 <div class="btmbar">${PR.busy ? '<div class="btn full" style="flex:1"><span class="spin"></span> 採点中…</div>' :
@@ -795,18 +811,19 @@ function vResult() {
   const r = PR.res, q = PR.q; const it = S.items.find(i => i.id === q.itemId) || PR.item || {};
   const perfect = r.score >= 100;
   const label = perfect ? '完璧！' : r.ok ? '合格' : r.score >= 40 ? 'もう一歩' : '要復習';
-  const steps = perfect ? ['スコア', '模範解答'] : q.target ? STEP6 : STEP4;
+  const same = sameTM(q, r);
+  const steps = perfect ? ['スコア', same ? '正解' : '模範解答'] : same ? STEPW : q.target ? STEP6 : STEP4;
   const norm = x => String(x || '').toLowerCase().replace(/[^a-z0-9' ]/g, '').replace(/\s+/g, ' ').trim();
   const showFix = r.fixed && norm(r.fixed) !== norm(r.ans) && norm(r.fixed) !== norm(r.model);
   const hasIss = (r.issues || []).length;
   return `<div class="card" style="padding:12px 16px"><div class="score"><span class="s ${r.ok ? 'ok' : 'ng'}" style="font-size:40px">${r.score}<small>点</small></span><span class="lab ${r.ok ? 'ok' : 'ng'}">${label}</span>
-${!q.target ? '' : r.used ? '<span class="xs mut">指定表現 ✓</span>' : '<span class="xs" style="color:var(--ng)">指定表現 ✗</span>'}<button class="say" style="margin-left:auto" data-act="replay" aria-label="自動再生をもう一度">${ICON.play}</button></div>
+${!q.target || same ? '' : r.used ? '<span class="xs mut">指定表現 ✓</span>' : '<span class="xs" style="color:var(--ng)">指定表現 ✗</span>'}<button class="say" style="margin-left:auto" data-act="replay" aria-label="自動再生をもう一度">${ICON.play}</button></div>
 ${S.auto ? `<div class="steps" style="margin:10px 0 0">${steps.map(s => `<div class="st">${s}</div>`).join('')}</div>` : ''}</div>
 <details class="qfold"><summary class="sm">問題を見る</summary><div style="padding:4px 0 6px">${markJa(q.ja, q.mark)}</div></details>
 <div class="card">
-${q.target ? `<div class="blk"><div class="h">指定表現</div><div class="row"><div style="flex:1"><b class="en">${esc(q.target)}</b><div class="sm mut">${esc(it.targetJa || it.ja || '')}${it.note ? ' ／ ' + esc(it.note) : ''}</div></div>${sayBtn(q.target)}</div></div>` : ''}
+${q.target && !same ? `<div class="blk"><div class="h">指定表現</div><div class="row"><div style="flex:1"><b class="en">${esc(q.target)}</b><div class="sm mut">${esc(it.targetJa || it.ja || '')}${it.note ? ' ／ ' + esc(it.note) : ''}</div></div>${sayBtn(q.target)}</div></div>` : ''}
 <div class="blk"><div class="h">あなたの回答</div><div class="en">${r.ans ? esc(r.ans) : '<span class="mut">（なし）</span>'}</div></div>
-<div class="blk"><div class="h">模範解答</div><div class="row"><div class="en" style="flex:1"><b>${esc(r.model)}</b>${!q.target && it.note ? `<div class="sm mut">${esc(it.note)}</div>` : ''}</div>${sayBtn(r.model)}</div></div>
+<div class="blk"><div class="h">${same ? '正解' : '模範解答'}</div><div class="row"><div class="en" style="flex:1"><b>${esc(r.model)}</b>${same ? `<div class="sm mut">${esc(it.ja || '')}${it.note ? ' ／ ' + esc(it.note) : ''}</div>` : ''}${!q.target && it.note ? `<div class="sm mut">${esc(it.note)}</div>` : ''}</div>${sayBtn(r.model)}</div></div>
 </div>
 ${!perfect && (showFix || hasIss) ? `<h3>どこが不自然？</h3>
 ${showFix ? `<div class="card" style="padding:10px 14px"><div class="row"><div style="flex:1"><span class="xs" style="color:var(--ok);font-weight:700">あなたの文を直すと</span><br>${esc(r.fixed)}</div>${sayBtn(r.fixed)}</div></div>` : ''}
