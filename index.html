@@ -213,7 +213,7 @@ const ICON = {
 const sayBtn = (text, lang = 'en') => text ? `<button class="say" data-act="say" data-say="${esc(text)}" data-lang="${lang}" aria-label="再生">${ICON.say}</button>` : '';
 
 // ================= state (localStorage) =================
-const APP_VERSION = 'v0.2.3 (2026-12-19 07:20)';
+const APP_VERSION = 'v0.2.4 (2026-12-19 10:20)';
 const KEY = 'boote-drill-v1';
 const DEF = {
   items: [], days: {}, talk: {}, read: {}, reads: [], corr: [], scenes: [],
@@ -652,7 +652,14 @@ function localGrade(q, ans) {
   const hit = aw.filter(w => ms.has(w)).length; const f1 = hit ? 2 * hit / (aw.length + mw.length) : 0;
   return { score: Math.min(99, Math.round(t ? f1 * 70 + (used ? 30 : 0) : f1 * 100)), used };
 }
+// 出題が単語（文になっていない短い語句）かどうか
+function isWordQ(q) { const m = String(q.model || '').trim(); const n = m.split(/\s+/).filter(Boolean).length; return n <= 1 || (n <= 3 && !/[.?!。？！]$/.test(m)); }
 async function grade(q, ans) {
+  const r = await grade0(q, ans);
+  if (isWordQ(q)) r.grammar = [];
+  return r;
+}
+async function grade0(q, ans) {
   if (!ans.trim()) return { score: 0, used: false, fixed: '', model: q.model, issues: [{ point: '未回答', why: '回答がありませんでした。模範解答で表現を確認しましょう。' }], grammar: [] };
   if (S.apiKey) {
     try {
@@ -668,7 +675,7 @@ ${q.target ? `指定表現: "${q.target}"（日本語の下線部: ${q.mark || '
 - fixed: 学習者の回答を最小限直した自然な英文（直す必要がなければ回答そのまま）
 - model: ${q.target ? '指定表現を使った' : ''}最も自然な模範解答（基本は模範解答例を尊重）
 - issues: 不自然・誤りの箇所 [{"point":"該当箇所（英語）","why":"なぜ不自然か（日本語1文）"}]。なければ空配列
-- grammar: 文法・表現のポイント（日本語、各1文、2〜3個）
+- grammar: ${isWordQ(q) ? '単語の問題なので空配列 []' : '文法・表現のポイント（日本語、各1文、2〜3個）'}
 JSON形式: {"score":0,"used":true,"fixed":"","model":"","issues":[],"grammar":[]}`, { temp: 0.2 });
       return { score: Math.max(0, Math.min(100, Math.round(+j.score || 0))), used: q.target ? !!j.used : true, fixed: j.fixed || '', model: j.model || q.model, issues: j.issues || [], grammar: j.grammar || [] };
     } catch (e) { aiErr(e); }
