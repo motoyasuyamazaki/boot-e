@@ -213,7 +213,7 @@ const ICON = {
 const sayBtn = (text, lang = 'en') => text ? `<button class="say" data-act="say" data-say="${esc(text)}" data-lang="${lang}" aria-label="再生">${ICON.say}</button>` : '';
 
 // ================= state (localStorage) =================
-const APP_VERSION = 'v0.2.7 (2026-12-19 10:35)';
+const APP_VERSION = 'v0.2.8 (2026-12-20 22:55)';
 const KEY = 'boote-drill-v1';
 const DEF = {
   items: [], days: {}, talk: {}, read: {}, reads: [], corr: [], scenes: [],
@@ -271,17 +271,23 @@ const idb = (() => {
 
 // ================= Gemini =================
 const API = 'https://generativelanguage.googleapis.com/v1beta/models';
-async function ai(prompt, { temp = 0.7, lite = false, image = null } = {}) {
+async function ai(prompt, { temp = 0.7, lite = false, image = null, think = true } = {}) {
   const model = lite ? (S.liteModel || S.model) : S.model;
+  // 思考を止める（2.5 Flash / Flash-Lite のみ対応。ほかのモデルでは何もしない）
+  const noThink = !think && /2\.5-flash/.test(model);
+  const call = async nt => {
   if (!S.apiKey) throw new Error('NOKEY');
   const r = await fetch(`${API}/${encodeURIComponent(model)}:generateContent`, {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': S.apiKey },
-    body: JSON.stringify({ contents: [{ role: 'user', parts: [...(image ? [{ inline_data: { mime_type: image.mime, data: image.data } }] : []), { text: prompt }] }], generationConfig: { responseMimeType: 'application/json', temperature: temp } }),
+    body: JSON.stringify({ contents: [{ role: 'user', parts: [...(image ? [{ inline_data: { mime_type: image.mime, data: image.data } }] : []), { text: prompt }] }], generationConfig: { responseMimeType: 'application/json', temperature: temp, ...(nt ? { thinkingConfig: { thinkingBudget: 0 } } : {}) } }),
   });
-  if (!r.ok) { let m = ''; try { m = (await r.json()).error?.message; } catch { } throw new Error(`Gemini ${r.status} ${m || ''}`); }
+  if (!r.ok) { let m = ''; try { m = (await r.json()).error?.message; } catch { } const err = new Error(`Gemini ${r.status} ${m || ''}`); err.status = r.status; throw err; }
   const j = await r.json();
   const t = (j.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
   return JSON.parse(t.replace(/^\s*```(?:json)?\s*|\s*```\s*$/g, ''));
+  };
+  try { return await call(noThink); }
+  catch (e) { if (noThink && e.status === 400) return await call(false); throw e; }
 }
 function aiErr(e) {
   console.error(e);
@@ -588,7 +594,7 @@ function aiMark(it) {
     const j = await ai(`次の日本語文の中で、英語表現 "${it.targetEn}" の意味にあたる部分を答えてください。日本語文にそのまま含まれる、できるだけ短い連続した文字列にすること。
 英文: ${it.en}
 日本語文: ${it.ja}
-JSON: {"mark":""}`, { temp: 0, lite: true });
+JSON: {"mark":""}`, { temp: 0, lite: true, think: false });
     const m = String(j.mark || '').trim(); const v = m && it.ja.includes(m) ? m : '';
     idb.set('qpool', k, { ja: it.ja, en: it.targetEn, mark: v }).catch(() => { });
     return v;
@@ -677,7 +683,7 @@ ${q.target ? `指定表現: "${q.target}"（日本語の下線部: ${q.mark || '
 - model: ${q.target ? '指定表現を使った' : ''}最も自然な模範解答（基本は模範解答例を尊重）
 - issues: 不自然・誤りの箇所 [{"point":"該当箇所（英語）","why":"なぜ不自然か（日本語1文）"}]。なければ空配列
 - grammar: ${isWordQ(q) ? '単語の問題なので空配列 []' : '文法・表現のポイント（日本語、各1文、2〜3個）'}
-JSON形式: {"score":0,"used":true,"fixed":"","model":"","issues":[],"grammar":[]}`, { temp: 0.2 });
+JSON形式: {"score":0,"used":true,"fixed":"","model":"","issues":[],"grammar":[]}`, { temp: 0.2, think: false });
       return { score: Math.max(0, Math.min(100, Math.round(+j.score || 0))), used: q.target ? !!j.used : true, fixed: j.fixed || '', model: j.model || q.model, issues: j.issues || [], grammar: j.grammar || [] };
     } catch (e) { aiErr(e); }
   }
