@@ -169,6 +169,9 @@ details.sec summary::after{content:"";width:8px;height:8px;border-right:2px soli
 details.sec[open] summary::after{transform:rotate(-135deg);margin-top:4px}
 details.sec .sn{margin-left:auto;font-size:13px;color:var(--mut);font-weight:400;text-align:right}
 details.sec .sb{padding:0 16px 12px;border-top:1px solid var(--line)}
+.mission{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 14px;margin:12px 0}
+.mission.clear{background:var(--oks);border-color:color-mix(in srgb,var(--ok) 40%,transparent);color:var(--ok)}
+.mdots{display:flex;align-items:center;gap:5px;margin-top:4px}.mdots i{width:12px;height:12px;border-radius:50%;background:var(--line);display:block}.mdots i.on{background:var(--ok)}
 .grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .stat .v small{font-size:13px;margin-left:2px;font-weight:500}
 details{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 14px;margin:10px 0}
@@ -213,14 +216,14 @@ const ICON = {
 const sayBtn = (text, lang = 'en') => text ? `<button class="say" data-act="say" data-say="${esc(text)}" data-lang="${lang}" aria-label="再生">${ICON.say}</button>` : '';
 
 // ================= state (localStorage) =================
-const APP_VERSION = 'v0.2.8 (2026-12-20 22:55)';
+const APP_VERSION = 'v0.2.9 (2026-12-21 20:20)';
 const KEY = 'boote-drill-v1';
 const DEF = {
   items: [], days: {}, talk: {}, read: {}, reads: [], corr: [], scenes: [],
   sheetUrls: { word: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vR0Gpgd7ZJH0Dggq9VeyC3oWg11hiYgGdyPTxqGvgQrdMGQbjn3WEpiAkekSTcS86Uuunkcp-jsxGke/pub?gid=0&single=true&output=csv', pv: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vR0Gpgd7ZJH0Dggq9VeyC3oWg11hiYgGdyPTxqGvgQrdMGQbjn3WEpiAkekSTcS86Uuunkcp-jsxGke/pub?gid=117506969&single=true&output=csv', phrase: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vR0Gpgd7ZJH0Dggq9VeyC3oWg11hiYgGdyPTxqGvgQrdMGQbjn3WEpiAkekSTcS86Uuunkcp-jsxGke/pub?gid=404259643&single=true&output=csv', read: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vR0Gpgd7ZJH0Dggq9VeyC3oWg11hiYgGdyPTxqGvgQrdMGQbjn3WEpiAkekSTcS86Uuunkcp-jsxGke/pub?gid=1706974&single=true&output=csv' }, lastSheetSync: 0,
   n: 5, rateEn: 1, rateJa: 1.5, auto: true, ttsEngine: 'gemini', gvoice: 'Kore', voiceEn: '', voiceJa: '',
   seeded: false, updated: 0,
-  apiKey: '', model: 'gemini-2.5-flash', ttsModel: 'gemini-2.5-flash-preview-tts', liteModel: 'gemini-2.5-flash-lite', explainDevice: true,
+  apiKey: '', model: 'gemini-2.5-flash', ttsModel: 'gemini-2.5-flash-preview-tts', liteModel: 'gemini-2.5-flash-lite', explainDevice: true, wordOk: {}, missionN: 5,
 };
 const SEED = [
   ['phrase', 'We need to touch base with the team before Friday.', '金曜日までにチームと連絡を取り合う必要があります。', 'ビジネス', '社内調整', 'touch base with', '連絡を取り合う', '軽く連絡・確認する'],
@@ -430,9 +433,10 @@ const mic = {
     stopAudio();
     const el = document.getElementById(id);
     this.base = el ? el.value.trim() : ''; this.skip = 0; this.res = []; this.fin = 0;
-    const r = new SRC(); r.lang = lang; r.interimResults = true; r.continuous = true; r.maxAlternatives = 1;
+    const r = new SRC(); r.lang = lang; r.interimResults = true; r.continuous = true; r.maxAlternatives = 5;
     r.onresult = e => {
-      this.res = [...e.results].map(x => ({ t: x[0].transcript.trim(), f: x.isFinal }));
+      const pref = micPrefer();
+      this.res = [...e.results].map(x => ({ t: pickAlt(x, pref), f: x.isFinal }));
       const fins = this.res.slice(this.skip).filter(x => x.f).map(x => x.t);
       while (fins.length > this.fin) { this.stack.push(join(this.base, fins.slice(0, this.fin).join(' '))); this.fin++; }
       this.write(this.current());
@@ -469,6 +473,13 @@ const mic = {
   stop() { const r = this.rec; this.rec = null; this.on = false; if (r) { try { r.stop(); } catch { } } updMicUI(); },
 };
 function dropLast(t) { t = (t || '').trim(); const m = /^(.*[.?!。？！])\s*[^.?!。？！]+[.?!。？！]?$/s.exec(t); return m ? m[1].trim() : ''; }
+// 単語の問題では、認識候補の中に正解の語があればそれを採用する（認識の聞き違い対策）
+function micPrefer() { return UI.tab === 'practice' && PR.view === 'q' && PR.q && isWordQ(PR.q) ? PR.q.model : ''; }
+function pickAlt(res, pref) {
+  const alts = []; for (let i = 0; i < res.length; i++) alts.push(String(res[i].transcript || '').trim());
+  if (pref) { const p = nrm(pref); const hit = alts.find(a => nrm(a) === p) || alts.find(a => nrm(a).includes(p)); if (hit) return hit; }
+  return alts[0] || '';
+}
 function updMicUI() {
   $$('[data-mic]').forEach(b => b.classList.toggle('on', mic.on && mic.targetId === b.dataset.mic));
   const bn = $('#micbanner'); if (!bn) return;
@@ -555,7 +566,7 @@ function markJa(ja, mark) {
   return esc(ja);
 }
 function pickItems(n) {
-  const pool = S.items.filter(i => i.type !== 'read' && (PR.genre === 'すべて' || i.genre === PR.genre));
+  const pool = S.items.filter(i => i.type !== 'read' && (PR.only ? i.type === PR.only : (PR.genre === 'すべて' || i.genre === PR.genre)));
   const now = Date.now();
   const w = pool.map(i => { const d = i.last ? (now - i.last) / 864e5 : 30; return Math.max(.2, 1 + i.ng * 1.5 - i.ok * .4 + Math.min(d, 30) / 6 + (i.last ? 0 : 1.5)); });
   const out = [];
@@ -631,7 +642,8 @@ async function getQuestion(it, mode = 'auto', avoid = []) {
   if (!q) throw new Error('問題を生成できませんでした');
   return q;
 }
-function startSet() {
+function startSet(only = null) {
+  PR.only = only;
   const list = pickItems(S.n);
   if (!list.length) { toast('出題できる表現がありません'); return; }
   PR.set = { list, idx: 0, scores: [] };
@@ -659,11 +671,23 @@ function localGrade(q, ans) {
   const hit = aw.filter(w => ms.has(w)).length; const f1 = hit ? 2 * hit / (aw.length + mw.length) : 0;
   return { score: Math.min(99, Math.round(t ? f1 * 70 + (used ? 30 : 0) : f1 * 100)), used };
 }
+// 音が近いか（音声認識の聞き違いを許す）
+function lev(a, b) { const m = a.length, n = b.length; const d = Array.from({ length: m + 1 }, (_, i) => [i]); for (let j = 1; j <= n; j++) d[0][j] = j; for (let i = 1; i <= m; i++) for (let j = 1; j <= n; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); return d[m][n]; }
+function skel(w) { return w.replace(/ph/g, 'f').replace(/ck|q/g, 'k').replace(/c(?=[eiy])/g, 's').replace(/c/g, 'k').replace(/[aeiouy\s']/g, '').replace(/(.)\1+/g, '$1'); }
+function soundsLike(a, b) {
+  a = nrm(a).replace(/^(a|an|the) /, ''); b = nrm(b).replace(/^(a|an|the) /, '');
+  if (!a || !b) return false; if (a === b) return true;
+  const L = Math.max(a.length, b.length); if (L >= 4 && 1 - lev(a, b) / L >= 0.7) return true;
+  const sa = skel(a), sb = skel(b); return sa.length >= 3 && sa === sb;
+}
 // 出題が単語（文になっていない短い語句）かどうか
 function isWordQ(q) { const m = String(q.model || '').trim(); const n = m.split(/\s+/).filter(Boolean).length; return n <= 1 || (n <= 3 && !/[.?!。？！]$/.test(m)); }
 async function grade(q, ans) {
   const r = await grade0(q, ans);
-  if (isWordQ(q)) { r.grammar = []; r.issues = []; r.fixed = ''; }
+  if (isWordQ(q)) {
+    r.grammar = []; r.issues = []; r.fixed = '';
+    if (r.score < 70 && ans && soundsLike(ans, q.model)) { r.heard = ans; r.score = Math.max(r.score, 90); r.used = true; }
+  }
   return r;
 }
 async function grade0(q, ans) {
@@ -691,6 +715,18 @@ JSON形式: {"score":0,"used":true,"fixed":"","model":"","issues":[],"grammar":[
   if (g === 100) return { score: 100, used: true, fixed: ans, model: q.model, issues: [], grammar: [] };
   return { score: g.score, used: g.used, fixed: '', model: q.model, issues: sameTM(q) ? [{ point: ans, why: `正解は ${q.model} です。` }] : g.used ? [] : [{ point: q.target, why: '指定表現が使われていないようです。' }], grammar: ['（APIキー未設定のため簡易採点です）'], local: true };
 }
+const missionCount = () => (S.wordOk || {})[today()] || 0;
+function missionHit(res) {
+  S.wordOk = S.wordOk || {}; const before = missionCount(); S.wordOk[today()] = before + 1;
+  if (before < S.missionN && before + 1 >= S.missionN) { res.cleared = true; setTimeout(() => toast('🎉 今日のミッション クリア！'), 300); }
+}
+function markRecognized() {
+  const r = PR.res, it = S.items.find(i => i.id === PR.q?.itemId); if (!r || r.ok) return;
+  r.ok = true; r.used = true; r.score = 100; r.manual = true;
+  if (r.counted && it) { it.ng = Math.max(0, it.ng - 1); it.ok++; if (PR.sess) PR.sess.ok++; if (it.type === 'word') missionHit(r); }
+  if (PR.set) PR.set.scores[PR.set.idx] = 100;
+  save(); render();
+}
 async function doCheck(pass) {
   if (!PR.q || PR.busy) return;
   mic.stop(); PR.busy = true; render();
@@ -698,7 +734,11 @@ async function doCheck(pass) {
   const res = pass ? { score: 0, used: false, fixed: '', model: PR.q.model, issues: [{ point: 'パス', why: '今回はパスしました。模範解答で表現を確認しましょう。' }], grammar: [], passed: true } : await grade(PR.q, ans);
   res.ans = ans; res.ok = res.score >= 70 && res.used;
   const it = S.items.find(i => i.id === PR.q.itemId);
-  if (PR.first && it) { res.ok ? it.ok++ : it.ng++; it.last = Date.now(); bump('days'); PR.first = false; if (PR.sess) { PR.sess.done++; if (res.ok) PR.sess.ok++; } }
+  if (PR.first && it) {
+    res.ok ? it.ok++ : it.ng++; it.last = Date.now(); bump('days'); PR.first = false; res.counted = true;
+    if (PR.sess) { PR.sess.done++; if (res.ok) PR.sess.ok++; }
+    if (res.ok && it.type === 'word') missionHit(res);
+  }
   if (PR.set) PR.set.scores[PR.set.idx] = res.score;
   save();
   PR.res = res; PR.busy = false; PR.view = 'result'; render(); window.scrollTo(0, 0);
@@ -796,15 +836,23 @@ function vPractice() {
   const cnt = S.items.filter(i => i.type !== 'read' && (PR.genre === 'すべて' || i.genre === PR.genre)).length;
   return `<section class="hero"><div><div class="k">連続記録</div><div class="n">${st}<small>日</small></div><div class="k" style="margin-top:4px">${st ? '今日も続けよう' : '今日から始めよう'}</div></div>
 <div class="dots">${days.map(d => `<div><i class="${actOn(dkey(d)) ? 'on' : ''} ${dkey(d) === today() ? 'td' : ''}"></i>${W[d.getDay()]}</div>`).join('')}</div></section>
+${missionCard()}
 <h3>ジャンル</h3><div class="chips">${genres.map(g => `<button class="chip ${g === PR.genre ? 'on' : ''}" data-act="pgenre" data-arg="${esc(g)}">${esc(g)}</button>`).join('')}</div>
 <div class="startwrap"><button class="startbtn" data-act="start">はじめる</button><div class="mut sm">1セット ${S.n} 問 ・ 対象 ${cnt} 表現</div></div>
 ${!S.apiKey ? '<div class="note">Gemini APIキー未設定のため、スプシの完成文のみ出題・簡易採点になります。「記録・設定」から設定するとAI出題・AI採点・高品質音声が使えます。</div>' : ''}
 ${SRC ? '' : '<div class="note">この端末は音声認識に未対応です（iOSはSafariでご利用ください）。キーボード入力で練習できます。</div>'}`;
 }
+function missionCard() {
+  if (!S.items.some(i => i.type === 'word')) return '';
+  const c = missionCount(), n = S.missionN, done = c >= n;
+  return `<div class="mission ${done ? 'clear' : ''}"><div style="flex:1"><div class="xs mut">今日のミッション</div><div style="font-weight:700">単語を${n}問正解する</div>
+<div class="mdots">${[...Array(n)].map((_, i) => `<i class="${i < c ? 'on' : ''}"></i>`).join('')}<span class="sm" style="margin-left:6px">${done ? '<b>クリア！</b>' : `${c} / ${n}`}</span></div></div>
+<button class="btn sm ${done ? '' : 'pri'}" data-act="startword">${done ? 'もっと単語' : '単語で練習'}</button></div>`;
+}
 function vQuestion() {
   const s = PR.set, q = PR.q, it = PR.item;
   const ss = PR.sess; const pos = ss ? `${ss.no}問目${ss.done ? `<span style="margin-left:10px">正解 ${ss.ok} / ${ss.done}</span>` : ''}` : '';
-  return `<div class="qhead"><span>${pos}</span><span class="tag">${esc(it?.genre || TYPE_LABEL[it?.type] || '')}</span></div>
+  return `<div class="qhead"><span>${pos}${PR.only === 'word' ? `<span style="margin-left:10px">ミッション ${Math.min(missionCount(), S.missionN)} / ${S.missionN}${missionCount() >= S.missionN ? ' ✓' : ''}</span>` : ''}</span><span class="tag">${esc(it?.genre || TYPE_LABEL[it?.type] || '')}</span></div>
 <div class="micb" id="micbanner"></div>
 <div class="qcard"><div class="qja" id="qja">${q ? markJa(q.ja, q.mark) : '<span class="spin"></span> <span class="mut">問題を準備中…</span>'}</div>
 ${q && q.target && !sameTM(q) ? `<div style="margin-top:10px">${PR.hint ? `<span class="mut sm">指定表現：</span><b>${esc(q.target)}</b>` : '<button class="mini" data-act="hint">ヒントを見る</button>'}</div>` : ''}</div>
@@ -825,10 +873,11 @@ function vResult() {
   return `<div class="card" style="padding:12px 16px"><div class="score"><span class="s ${r.ok ? 'ok' : 'ng'}" style="font-size:40px">${r.score}<small>点</small></span><span class="lab ${r.ok ? 'ok' : 'ng'}">${label}</span>
 ${!q.target || same ? '' : r.used ? '<span class="xs mut">指定表現 ✓</span>' : '<span class="xs" style="color:var(--ng)">指定表現 ✗</span>'}<button class="say" style="margin-left:auto" data-act="replay" aria-label="自動再生をもう一度">${ICON.play}</button></div>
 ${S.auto ? `<div class="steps" style="margin:10px 0 0">${steps.map(s => `<div class="st">${s}</div>`).join('')}</div>` : ''}</div>
+${r.cleared ? `<div class="mission clear" style="justify-content:center;font-weight:700">🎉 今日のミッション クリア！（単語${S.missionN}問正解）</div>` : ''}
 <details class="qfold"><summary class="sm">問題を見る</summary><div style="padding:4px 0 6px">${markJa(q.ja, q.mark)}</div></details>
 <div class="card">
 ${q.target && !same ? `<div class="blk"><div class="h">指定表現</div><div class="row"><div style="flex:1"><b class="en">${esc(q.target)}</b><div class="sm mut">${esc(it.targetJa || it.ja || '')}${it.note ? ' ／ ' + esc(it.note) : ''}</div></div>${sayBtn(q.target)}</div></div>` : ''}
-<div class="blk"><div class="h">あなたの回答</div><div class="en">${r.ans ? esc(r.ans) : '<span class="mut">（なし）</span>'}</div></div>
+<div class="blk"><div class="h">あなたの回答</div><div class="en">${r.ans ? esc(r.ans) : '<span class="mut">（なし）</span>'}</div>${r.heard ? `<div class="xs mut">音声認識では「${esc(r.heard)}」でしたが、正解と音が近いため聞き違いとみなして正解にしました。</div>` : ''}${r.manual ? '<div class="xs mut">認識ミスとして正解にしました。</div>' : ''}${isWordQ(q) && !r.ok && r.ans && !r.passed ? '<button class="mini" style="margin-top:4px" data-act="recog">正しく言えた（認識ミス）→ 正解にする</button>' : ''}</div>
 <div class="blk"><div class="h">${same ? '正解' : '模範解答'}</div><div class="row"><div class="en" style="flex:1"><b>${esc(r.model)}</b>${same ? `<div class="sm mut">${esc(it.ja || '')}${it.note ? ' ／ ' + esc(it.note) : ''}</div>` : ''}${!q.target && it.note ? `<div class="sm mut">${esc(it.note)}</div>` : ''}</div>${sayBtn(r.model)}</div></div>
 </div>
 ${!perfect && (showFix || hasIss) ? `<h3>どこが不自然？</h3>
@@ -1188,7 +1237,7 @@ function vRecords() {
 <h3>最近14週間</h3><div class="card" style="padding:12px">${heatmap()}</div>
 <h3>苦手な表現</h3>${weak.length ? `<div class="list">${weak.map((i, k) => `<div class="it"><b style="width:22px;color:var(--mut)">${k + 1}</b><div class="t"><div class="e">${esc(i.targetEn || i.en)}</div><div class="j">${esc(i.ja)}</div></div><div class="okng"><span class="o">○${i.ok}</span> / <span class="x">×${i.ng}</span></div></div>`).join('')}</div>
 ${weakAll.length > 5 ? `<button class="mini" style="margin-top:6px" data-act="weakall">${UI.weakAll ? '上位5件だけ表示' : `すべて表示（${weakAll.length}件）`}</button>` : ''}` : '<div class="empty sm">まだありません</div>'}
-${sec('stats', 'その他の記録', '', `${row('練習した日', Object.keys(S.days).length + '日')}${row('読んだ英文', sum(S.read) + '本')}${row('トーク発言', sum(S.talk) + '回')}${row('添削', S.corr.length + '回')}${row('保存している表現', S.items.length + '件')}`)}`;
+${sec('stats', 'その他の記録', '', `${row('練習した日', Object.keys(S.days).length + '日')}${row('読んだ英文', sum(S.read) + '本')}${row('トーク発言', sum(S.talk) + '回')}${row('添削', S.corr.length + '回')}${row('ミッション達成', Object.values(S.wordOk || {}).filter(v => v >= S.missionN).length + '日')}${row('保存している表現', S.items.length + '件')}`)}`;
 }
 function sec(id, title, note, body) {
   return `<details class="sec" data-sec="${id}" ${UI.open[id] ? 'open' : ''}><summary><span>${title}</span><span class="sn">${note}</span></summary><div class="sb">${body}</div></details>`;
@@ -1252,6 +1301,8 @@ const A = {
   home: () => { mic.stop(); stopAudio(); UI.tab = 'practice'; PR.view = 'home'; render(); window.scrollTo(0, 0); },
   pgenre: g => { PR.genre = g; render(); },
   start: () => startSet(),
+  startword: () => startSet('word'),
+  recog: () => markRecognized(),
   phome: () => { PR.view = 'home'; render(); },
   hint: () => { PR.hint = true; render(); },
   undo: id => mic.undo(id),
