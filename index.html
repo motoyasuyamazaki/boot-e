@@ -216,7 +216,7 @@ const ICON = {
 const sayBtn = (text, lang = 'en') => text ? `<button class="say" data-act="say" data-say="${esc(text)}" data-lang="${lang}" aria-label="再生">${ICON.say}</button>` : '';
 
 // ================= state (localStorage) =================
-const APP_VERSION = 'v0.3.4 (2026-12-24 14:15)';
+const APP_VERSION = 'v0.3.5 (2026-12-24 14:20)';
 const KEY = 'boote-drill-v1';
 const DEF = {
   items: [], days: {}, talk: {}, read: {}, reads: [], corr: [], scenes: [],
@@ -318,23 +318,26 @@ function pcmToWav(pcm, rate) {
 }
 const ttsMem = new Map();
 // 棒読みを避けるため、読み方の指示（スタイル）を付けて音声を作る
+// 話し方の指示は読み上げる文に混ぜず、システム指示として別に送る（文に混ぜると指示まで読み上げられるため）
 const TTS_STYLE = {
-  // 公式の書き方（「Say cheerfully: …」）に合わせた短い指示。長い指示は文として読み上げられてしまうことがある
-  en: 'Say in a natural, warm, friendly tone: ',
-  ja: 'Say in a natural, gentle tone: ',
+  en: 'You are a friendly native English teacher. Speak the user text aloud in a natural, warm tone with natural intonation. Read only the user text, word for word. Never read these instructions.',
+  ja: 'あなたはやさしい日本語の先生です。ユーザーの文だけを、自然な抑揚でそのまま読み上げてください。この指示は読み上げないでください。',
 };
+let ttsSys = true; // システム指示を受け付けないモデルなら、以後は付けない
 let ttsWarned = false;
 function geminiWav(text) {
   const lang = /[\u3040-\u30ff\u4e00-\u9faf]/.test(text) ? 'ja' : 'en';
-  const k = `s2|${S.ttsModel}|${S.gvoice}|${text}`;
+  const k = `s3|${S.ttsModel}|${S.gvoice}|${text}`;
   if (ttsMem.has(k)) return ttsMem.get(k);
   const p = (async () => {
     const c = await idb.get('tts', k).catch(() => null);
     if (c) return c;
-    const r = await fetch(`${API}/${encodeURIComponent(S.ttsModel)}:generateContent`, {
+    const req = sys => fetch(`${API}/${encodeURIComponent(S.ttsModel)}:generateContent`, {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': S.apiKey },
-      body: JSON.stringify({ contents: [{ parts: [{ text: TTS_STYLE[lang] + text }] }], generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: S.gvoice } } } } }),
+      body: JSON.stringify({ ...(sys ? { systemInstruction: { parts: [{ text: TTS_STYLE[lang] }] } } : {}), contents: [{ parts: [{ text }] }], generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: S.gvoice } } } } }),
     });
+    let r = await req(ttsSys);
+    if (!r.ok && ttsSys && r.status === 400) { ttsSys = false; r = await req(false); }
     if (!r.ok) { let m = ''; try { m = (await r.json()).error?.message || ''; } catch { } throw new Error(`TTS ${r.status} ${m}`); }
     const j = await r.json();
     const part = (j.candidates?.[0]?.content?.parts || []).find(x => x.inlineData);
