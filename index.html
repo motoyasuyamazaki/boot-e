@@ -216,7 +216,7 @@ const ICON = {
 const sayBtn = (text, lang = 'en') => text ? `<button class="say" data-act="say" data-say="${esc(text)}" data-lang="${lang}" aria-label="再生">${ICON.say}</button>` : '';
 
 // ================= state (localStorage) =================
-const APP_VERSION = 'v0.3.3 (2026-12-24 14:10)';
+const APP_VERSION = 'v0.3.4 (2026-12-24 14:15)';
 const KEY = 'boote-drill-v1';
 const DEF = {
   items: [], days: {}, talk: {}, read: {}, reads: [], corr: [], scenes: [],
@@ -571,11 +571,12 @@ const CR = { lang: 'en', text: '', res: null, busy: false };
 
 // ================= Practice =================
 function isInstant(it) {
+  if (it.type === 'word') return true; // 単語はスプシのとおり（日本語→英単語）で出題する
   if (it.targetEn || it.targetJa) return true;
   const en = (it.en || '').trim(), ja = (it.ja || '').trim();
   return (/[.?!]$/.test(en) && en.split(/\s+/).length >= 4) || /[。？！?!]$/.test(ja);
 }
-const sheetQ = it => ({ itemId: it.id, ja: it.ja, mark: it.targetJa && it.ja.includes(it.targetJa) ? it.targetJa : '', model: it.en, target: it.targetEn || '', src: 'sheet' });
+const sheetQ = it => ({ itemId: it.id, ja: it.ja, mark: it.targetJa && it.ja.includes(it.targetJa) ? it.targetJa : '', model: it.en, target: it.targetEn || (it.type === 'word' ? it.en : ''), src: 'sheet' });
 function markJa(ja, mark) {
   if (mark && ja.includes(mark)) { const i = ja.indexOf(mark); return esc(ja.slice(0, i)) + '<u>' + esc(mark) + '</u>' + esc(ja.slice(i + mark.length)); }
   return esc(ja);
@@ -592,7 +593,7 @@ function pickItems(n) {
   }
   return out;
 }
-const noTarget = it => !it.targetEn && /\s/.test((it.en || '').trim()) && isInstant(it);
+const noTarget = it => it.type !== 'word' && !it.targetEn && /\s/.test((it.en || '').trim()) && isInstant(it);
 async function genQs(it, count, level, avoid = []) {
   const nt = noTarget(it);
   const p = `あなたは日本人ビジネスパーソン向け「瞬間英作文」の問題作成者です。
