@@ -216,7 +216,7 @@ const ICON = {
 const sayBtn = (text, lang = 'en') => text ? `<button class="say" data-act="say" data-say="${esc(text)}" data-lang="${lang}" aria-label="再生">${ICON.say}</button>` : '';
 
 // ================= state (localStorage) =================
-const APP_VERSION = 'v0.3.1 (2026-12-24 13:50)';
+const APP_VERSION = 'v0.3.2 (2026-12-24 13:55)';
 const KEY = 'boote-drill-v1';
 const DEF = {
   items: [], days: {}, talk: {}, read: {}, reads: [], corr: [], scenes: [],
@@ -317,17 +317,24 @@ function pcmToWav(pcm, rate) {
   return new Blob([b], { type: 'audio/wav' });
 }
 const ttsMem = new Map();
+// 棒読みを避けるため、読み方の指示（スタイル）を付けて音声を作る
+const TTS_STYLE = {
+  en: 'Read the following aloud in a natural, warm and lively tone, like a friendly native English teacher talking to a student. Use natural intonation and rhythm:\n',
+  ja: '次の文を、やさしい日本語の先生が生徒に話しかけるように、自然な抑揚と間で読み上げてください：\n',
+};
+let ttsWarned = false;
 function geminiWav(text) {
-  const k = `${S.gvoice}|${text}`;
+  const lang = /[\u3040-\u30ff\u4e00-\u9faf]/.test(text) ? 'ja' : 'en';
+  const k = `s1|${S.ttsModel}|${S.gvoice}|${text}`;
   if (ttsMem.has(k)) return ttsMem.get(k);
   const p = (async () => {
     const c = await idb.get('tts', k).catch(() => null);
     if (c) return c;
     const r = await fetch(`${API}/${encodeURIComponent(S.ttsModel)}:generateContent`, {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': S.apiKey },
-      body: JSON.stringify({ contents: [{ parts: [{ text }] }], generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: S.gvoice } } } } }),
+      body: JSON.stringify({ contents: [{ parts: [{ text: TTS_STYLE[lang] + text }] }], generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: S.gvoice } } } } }),
     });
-    if (!r.ok) throw new Error('TTS ' + r.status);
+    if (!r.ok) { let m = ''; try { m = (await r.json()).error?.message || ''; } catch { } throw new Error(`TTS ${r.status} ${m}`); }
     const j = await r.json();
     const part = (j.candidates?.[0]?.content?.parts || []).find(x => x.inlineData);
     if (!part) throw new Error('TTS no audio');
@@ -387,7 +394,7 @@ async function speakOne(it, my) {
   const rate = it.lang === 'ja' ? S.rateJa : S.rateEn;
   if (useGemini() && !(it.explain && S.explainDevice)) {
     try { const b = await geminiWav(it.text); if (my !== P.token) return; await waitUnpaused(my); return await playBlob(b, rate, my); }
-    catch (e) { console.warn('Gemini TTS fallback', e); if (my !== P.token) return; }
+    catch (e) { console.warn('Gemini TTS fallback', e); if (!ttsWarned) { ttsWarned = true; toast('Geminiの音声を作れなかったため端末の声で再生します：' + String(e.message).slice(0, 80)); } if (my !== P.token) return; }
   }
   await waitUnpaused(my);
   await synthSpeak(it.text, it.lang, rate, my);
