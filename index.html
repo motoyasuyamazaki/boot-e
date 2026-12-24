@@ -216,7 +216,7 @@ const ICON = {
 const sayBtn = (text, lang = 'en') => text ? `<button class="say" data-act="say" data-say="${esc(text)}" data-lang="${lang}" aria-label="再生">${ICON.say}</button>` : '';
 
 // ================= state (localStorage) =================
-const APP_VERSION = 'v0.2.9 (2026-12-21 20:20)';
+const APP_VERSION = 'v0.3.0 (2026-12-24 13:40)';
 const KEY = 'boote-drill-v1';
 const DEF = {
   items: [], days: {}, talk: {}, read: {}, reads: [], corr: [], scenes: [],
@@ -1265,7 +1265,7 @@ ${gem ? `<div class="setrow"><div>解説は端末の声で読む<div class="xs m
 ${S.explainDevice ? `<label class="f">解説用の日本語の声</label><select data-ch="voiceJa">${vopt('ja', S.voiceJa)}</select><div style="height:10px"></div>` : ''}` : ''}
 <div class="row" style="padding:6px 0 4px"><button class="btn sm" data-act="testEn">試聴（英語）</button><button class="btn sm" data-act="testJa">試聴（日本語）</button></div>`)}
 ${sec('api', 'Gemini API', S.apiKey ? 'キー設定済み' : '<span style="color:var(--ng)">キー未設定</span>', `
-<label class="f" style="margin-top:0">APIキー（この端末にのみ保存）</label><input type="password" data-in="apiKey" value="${esc(S.apiKey)}" placeholder="AIza..." autocomplete="off">
+<label class="f" style="margin-top:0">APIキー（この端末にのみ保存）</label><input type="password" data-in="apiKey" value="${esc(S.apiKey)}" placeholder="AQ.… または AIza…" autocomplete="off">
 <label class="f">テキストモデル（採点・解説・問題作り）</label><input type="text" data-in="model" value="${esc(S.model)}">
 <label class="f">軽い作業用モデル（下線探しなど）</label><input type="text" data-in="liteModel" value="${esc(S.liteModel)}">
 <label class="f">音声モデル</label><input type="text" data-in="ttsModel" value="${esc(S.ttsModel)}">
