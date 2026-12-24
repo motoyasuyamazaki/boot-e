@@ -216,14 +216,14 @@ const ICON = {
 const sayBtn = (text, lang = 'en') => text ? `<button class="say" data-act="say" data-say="${esc(text)}" data-lang="${lang}" aria-label="再生">${ICON.say}</button>` : '';
 
 // ================= state (localStorage) =================
-const APP_VERSION = 'v0.3.0 (2026-12-24 13:40)';
+const APP_VERSION = 'v0.3.1 (2026-12-24 13:50)';
 const KEY = 'boote-drill-v1';
 const DEF = {
   items: [], days: {}, talk: {}, read: {}, reads: [], corr: [], scenes: [],
   sheetUrls: { word: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vR0Gpgd7ZJH0Dggq9VeyC3oWg11hiYgGdyPTxqGvgQrdMGQbjn3WEpiAkekSTcS86Uuunkcp-jsxGke/pub?gid=0&single=true&output=csv', pv: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vR0Gpgd7ZJH0Dggq9VeyC3oWg11hiYgGdyPTxqGvgQrdMGQbjn3WEpiAkekSTcS86Uuunkcp-jsxGke/pub?gid=117506969&single=true&output=csv', phrase: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vR0Gpgd7ZJH0Dggq9VeyC3oWg11hiYgGdyPTxqGvgQrdMGQbjn3WEpiAkekSTcS86Uuunkcp-jsxGke/pub?gid=404259643&single=true&output=csv', read: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vR0Gpgd7ZJH0Dggq9VeyC3oWg11hiYgGdyPTxqGvgQrdMGQbjn3WEpiAkekSTcS86Uuunkcp-jsxGke/pub?gid=1706974&single=true&output=csv' }, lastSheetSync: 0,
   n: 5, rateEn: 1, rateJa: 1.5, auto: true, ttsEngine: 'gemini', gvoice: 'Kore', voiceEn: '', voiceJa: '',
   seeded: false, updated: 0,
-  apiKey: '', model: 'gemini-2.5-flash', ttsModel: 'gemini-2.5-flash-preview-tts', liteModel: 'gemini-2.5-flash-lite', explainDevice: true, wordOk: {}, missionN: 5,
+  apiKey: '', model: 'gemini-3.5-flash-lite', ttsModel: 'gemini-3.8-flash-tts', liteModel: 'gemini-3.5-flash-lite', explainDevice: true, wordOk: {}, missionN: 5,
 };
 const SEED = [
   ['phrase', 'We need to touch base with the team before Friday.', '金曜日までにチームと連絡を取り合う必要があります。', 'ビジネス', '社内調整', 'touch base with', '連絡を取り合う', '軽く連絡・確認する'],
@@ -244,6 +244,12 @@ function load() {
   catch { return { ...DEF }; }
 }
 let S = load();
+// Gemini 2.5 系は新規ユーザーに提供終了のため、初期値のままなら新しいモデルに置き換える
+(() => {
+  const mig = { model: ['gemini-2.5-flash'], liteModel: ['gemini-2.5-flash-lite'], ttsModel: ['gemini-2.5-flash-preview-tts', 'gemini-2.5-flash-tts'] };
+  let ch = false; for (const k in mig) if (mig[k].includes(S[k])) { S[k] = DEF[k]; ch = true; }
+  if (ch) try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { }
+})();
 function save() { S.updated = Date.now(); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('保存に失敗しました（容量不足の可能性）'); } }
 function mkItem(type, en, ja, genre = '', theme = '', targetEn = '', targetJa = '', note = '') {
   return { id: uid(), type, en, ja, genre, theme, targetEn, targetJa, note, ok: 0, ng: 0, last: 0, created: Date.now() };
@@ -276,13 +282,14 @@ const idb = (() => {
 const API = 'https://generativelanguage.googleapis.com/v1beta/models';
 async function ai(prompt, { temp = 0.7, lite = false, image = null, think = true } = {}) {
   const model = lite ? (S.liteModel || S.model) : S.model;
-  // 思考を止める（2.5 Flash / Flash-Lite のみ対応。ほかのモデルでは何もしない）
-  const noThink = !think && /2\.5-flash/.test(model);
+  // 思考を最小にする（2.5 Flash 系は thinkingBudget: 0、Gemini 3 系は thinkingLevel を最低に）
+  const noThink = !think && (/2\.5-flash/.test(model) || /gemini-3/.test(model));
+  const thinkCfg = /gemini-3/.test(model) ? { thinkingLevel: /3\.8-flash(?!-lite)/.test(model) ? 'low' : 'minimal' } : { thinkingBudget: 0 };
   const call = async nt => {
   if (!S.apiKey) throw new Error('NOKEY');
   const r = await fetch(`${API}/${encodeURIComponent(model)}:generateContent`, {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': S.apiKey },
-    body: JSON.stringify({ contents: [{ role: 'user', parts: [...(image ? [{ inline_data: { mime_type: image.mime, data: image.data } }] : []), { text: prompt }] }], generationConfig: { responseMimeType: 'application/json', temperature: temp, ...(nt ? { thinkingConfig: { thinkingBudget: 0 } } : {}) } }),
+    body: JSON.stringify({ contents: [{ role: 'user', parts: [...(image ? [{ inline_data: { mime_type: image.mime, data: image.data } }] : []), { text: prompt }] }], generationConfig: { responseMimeType: 'application/json', temperature: temp, ...(nt ? { thinkingConfig: thinkCfg } : {}) } }),
   });
   if (!r.ok) { let m = ''; try { m = (await r.json()).error?.message; } catch { } const err = new Error(`Gemini ${r.status} ${m || ''}`); err.status = r.status; throw err; }
   const j = await r.json();
