@@ -216,7 +216,7 @@ const ICON = {
 const sayBtn = (text, lang = 'en') => text ? `<button class="say" data-act="say" data-say="${esc(text)}" data-lang="${lang}" aria-label="再生">${ICON.say}</button>` : '';
 
 // ================= state (localStorage) =================
-const APP_VERSION = 'v0.3.2 (2026-12-24 13:55)';
+const APP_VERSION = 'v0.3.3 (2026-12-24 14:10)';
 const KEY = 'boote-drill-v1';
 const DEF = {
   items: [], days: {}, talk: {}, read: {}, reads: [], corr: [], scenes: [],
@@ -319,13 +319,14 @@ function pcmToWav(pcm, rate) {
 const ttsMem = new Map();
 // 棒読みを避けるため、読み方の指示（スタイル）を付けて音声を作る
 const TTS_STYLE = {
-  en: 'Read the following aloud in a natural, warm and lively tone, like a friendly native English teacher talking to a student. Use natural intonation and rhythm:\n',
-  ja: '次の文を、やさしい日本語の先生が生徒に話しかけるように、自然な抑揚と間で読み上げてください：\n',
+  // 公式の書き方（「Say cheerfully: …」）に合わせた短い指示。長い指示は文として読み上げられてしまうことがある
+  en: 'Say in a natural, warm, friendly tone: ',
+  ja: 'Say in a natural, gentle tone: ',
 };
 let ttsWarned = false;
 function geminiWav(text) {
   const lang = /[\u3040-\u30ff\u4e00-\u9faf]/.test(text) ? 'ja' : 'en';
-  const k = `s1|${S.ttsModel}|${S.gvoice}|${text}`;
+  const k = `s2|${S.ttsModel}|${S.gvoice}|${text}`;
   if (ttsMem.has(k)) return ttsMem.get(k);
   const p = (async () => {
     const c = await idb.get('tts', k).catch(() => null);
