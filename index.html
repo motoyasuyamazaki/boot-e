@@ -179,6 +179,7 @@ details.sec .sb{padding:0 16px 12px;border-top:1px solid var(--line)}
 .backbtn{border:0;background:none;color:var(--ac);font-weight:700;font-size:15px;padding:4px 2px 8px;display:inline-flex;align-items:center;gap:2px}
 .hintbox{background:var(--acs);border-radius:14px;padding:10px 12px;margin-top:10px}
 .hint{background:var(--bg);border-radius:10px;padding:8px 10px;margin:6px 0}
+.hintlist{margin-top:10px}.hintlist .hl{background:var(--acs);border-radius:10px;padding:6px 10px;margin:6px 0}
 .grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .stat .v small{font-size:13px;margin-left:2px;font-weight:500}
 details{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 14px;margin:10px 0}
@@ -223,7 +224,7 @@ const ICON = {
 const sayBtn = (text, lang = 'en') => text ? `<button class="say" data-act="say" data-say="${esc(text)}" data-lang="${lang}" aria-label="再生">${ICON.say}</button>` : '';
 
 // ================= state (localStorage) =================
-const APP_VERSION = 'v0.4.3 (2026-12-30 00:30)';
+const APP_VERSION = 'v0.4.5 (2026-12-30 01:00)';
 const KEY = 'boote-drill-v1';
 const DEF = {
   items: [], days: {}, talk: {}, read: {}, reads: [], corr: [], scenes: [],
@@ -320,28 +321,46 @@ const idb = (() => {
 
 // ================= Gemini =================
 const API = 'https://generativelanguage.googleapis.com/v1beta/models';
+// 混雑（429/500/503/504）のときは少し待って再送し、それでもだめなら別のモデルで試す
+const BUSY = st => [429, 500, 502, 503, 504].includes(st);
+const FALLBACK_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash'];
+const wait = ms => new Promise(r => setTimeout(r, ms));
 async function ai(prompt, { temp = 0.7, lite = false, image = null, think = true } = {}) {
-  const model = lite ? (S.liteModel || S.model) : S.model;
-  // 思考を最小にする（2.5 Flash 系は thinkingBudget: 0、Gemini 3 系は thinkingLevel を最低に）
-  const noThink = !think && (/2\.5-flash/.test(model) || /gemini-3/.test(model));
-  const thinkCfg = /gemini-3/.test(model) ? { thinkingLevel: /3\.8-flash(?!-lite)/.test(model) ? 'low' : 'minimal' } : { thinkingBudget: 0 };
-  const call = async nt => {
   if (!S.apiKey) throw new Error('NOKEY');
-  const r = await fetch(`${API}/${encodeURIComponent(model)}:generateContent`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': S.apiKey },
-    body: JSON.stringify({ contents: [{ role: 'user', parts: [...(image ? [{ inline_data: { mime_type: image.mime, data: image.data } }] : []), { text: prompt }] }], generationConfig: { responseMimeType: 'application/json', temperature: temp, ...(nt ? { thinkingConfig: thinkCfg } : {}) } }),
-  });
-  if (!r.ok) { let m = ''; try { m = (await r.json()).error?.message; } catch { } const err = new Error(`Gemini ${r.status} ${m || ''}`); err.status = r.status; throw err; }
-  const j = await r.json();
-  const t = (j.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
-  return JSON.parse(t.replace(/^\s*```(?:json)?\s*|\s*```\s*$/g, ''));
+  const first = lite ? (S.liteModel || S.model) : S.model;
+  const models = [first, ...FALLBACK_MODELS.filter(m => m !== first)].slice(0, 3);
+  const call = async (model, nt) => {
+    const thinkCfg = /gemini-3/.test(model) ? { thinkingLevel: /3\.8-flash(?!-lite)/.test(model) ? 'low' : 'minimal' } : { thinkingBudget: 0 };
+    const r = await fetch(`${API}/${encodeURIComponent(model)}:generateContent`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': S.apiKey },
+      body: JSON.stringify({ contents: [{ role: 'user', parts: [...(image ? [{ inline_data: { mime_type: image.mime, data: image.data } }] : []), { text: prompt }] }], generationConfig: { responseMimeType: 'application/json', temperature: temp, ...(nt ? { thinkingConfig: thinkCfg } : {}) } }),
+    });
+    if (!r.ok) { let m = ''; try { m = (await r.json()).error?.message; } catch { } const err = new Error(`Gemini ${r.status} ${m || ''}`); err.status = r.status; throw err; }
+    const j = await r.json();
+    const t = (j.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
+    return JSON.parse(t.replace(/^\s*```(?:json)?\s*|\s*```\s*$/g, ''));
   };
-  try { return await call(noThink); }
-  catch (e) { if (noThink && e.status === 400) return await call(false); throw e; }
+  let last;
+  for (let mi = 0; mi < models.length; mi++) {
+    const model = models[mi];
+    let nt = !think && (/2\.5-flash/.test(model) || /gemini-3/.test(model));
+    const tries = mi === 0 ? 3 : 1; // 最初のモデルは最大3回（1秒・2.5秒待って再送）
+    for (let k = 0; k < tries; k++) {
+      try { return await call(model, nt); }
+      catch (e) {
+        last = e;
+        if (nt && e.status === 400) { nt = false; k--; continue; }
+        if (!BUSY(e.status)) throw e;
+        if (k < tries - 1) await wait(k === 0 ? 1000 : 2500);
+      }
+    }
+  }
+  last.busy = true; throw last;
 }
 function aiErr(e) {
   console.error(e);
   if (e.message === 'NOKEY') toast('「記録・設定」で Gemini APIキーを設定してください');
+  else if (e.busy || BUSY(e.status)) toast('Geminiが混み合っています。少し時間をおいて、もう一度お試しください');
   else toast('AIエラー: ' + String(e.message).slice(0, 90));
 }
 
@@ -746,7 +765,7 @@ function startSet(only = null) {
 }
 function openQuestion(it, mode) {
   stopAudio();
-  PR.item = it; PR.q = null; PR.res = null; PR.draft = ''; PR.first = mode === 'auto'; PR.hint = false; PR.view = 'q'; PR.busy = false;
+  PR.item = it; PR.q = null; PR.res = null; PR.draft = ''; PR.first = mode === 'auto'; PR.hint = 0; PR.view = 'q'; PR.busy = false;
   render();
   mic.start('ans');
   const done = q => { PR.q = q; if (PR.view === 'q' && PR.item === it) { render(); } };
@@ -921,7 +940,7 @@ function altQ(mode) {
   if (!S.apiKey) { toast('この機能には Gemini APIキーが必要です'); return; }
   const it = S.items.find(i => i.id === PR.q?.itemId) || PR.item; if (!it) return;
   const prev = PR.q;
-  stopAudio(); PR.view = 'q'; PR.res = null; PR.draft = ''; PR.first = false; PR.hint = false; PR.q = null; PR.item = it; render(); mic.start('ans');
+  stopAudio(); PR.view = 'q'; PR.res = null; PR.draft = ''; PR.first = false; PR.hint = 0; PR.q = null; PR.item = it; render(); mic.start('ans');
   getQuestion(it, mode, prev ? [prev.ja] : []).then(q => { PR.q = q; if (PR.view === 'q') render(); }).catch(e => { aiErr(e); PR.q = prev; render(); });
 }
 function vPractice() {
@@ -948,13 +967,33 @@ function missionCard() {
 <div class="mdots">${[...Array(n)].map((_, i) => `<i class="${i < c ? 'on' : ''}"></i>`).join('')}<span class="sm" style="margin-left:6px">${done ? '<b>クリア！</b>' : `${c} / ${n}`}</span></div></div>
 <button class="btn sm ${done ? '' : 'pri'}" data-act="startword">${done ? 'もっと単語' : '単語で練習'}</button></div>`;
 }
+// 段階的なヒント：押すたびに1段ずつ答えに近づく
+function hintSteps(q) {
+  const m = String(q.model || '').trim(); const words = m.split(/\s+/).filter(Boolean);
+  const mask = w => w.replace(/[A-Za-z]/g, (c, i) => i === 0 ? c : '_');
+  const steps = [];
+  if (isWordQ(q)) {
+    steps.push(['最初の文字', `${m[0]}${'＿'.repeat(Math.max(0, m.replace(/\s/g, '').length - 1))}（${m.replace(/\s/g, '').length}文字${words.length > 1 ? `・${words.length}語` : ''}）`]);
+  } else {
+    if (q.target && !sameTM(q)) steps.push(['指定表現', q.target]);
+    steps.push(['書き出し', words.slice(0, Math.min(3, Math.ceil(words.length / 3))).join(' ') + ' …']);
+    steps.push(['文の形', words.map(mask).join(' ')]);
+  }
+  steps.push(['こう答えたらいいよ', m]);
+  return steps;
+}
+function hintBlock(q) {
+  const st = hintSteps(q), n = Math.min(PR.hint || 0, st.length);
+  return `<div class="hintlist">${st.slice(0, n).map(([k, v], i) => `<div class="hl"><span class="xs mut">${k}</span><div class="${i === st.length - 1 ? 'en' : ''}" style="font-weight:700;letter-spacing:${k === '文の形' || k === '最初の文字' ? '.04em' : '0'}">${esc(v)}${i === st.length - 1 ? ' ' + sayBtn(v) : ''}</div></div>`).join('')}
+${n < st.length ? `<button class="mini" data-act="hint">💡 ${n ? 'もう少しヒント' : 'ヒントを見る'}（${n + 1}/${st.length}）</button>` : '<div class="xs mut">英語で言ってみよう。言えたら「答え合わせ」へ</div>'}</div>`;
+}
 function vQuestion() {
   const s = PR.set, q = PR.q, it = PR.item;
   const ss = PR.sess; const pos = ss ? `${ss.no}問目${ss.done ? `<span style="margin-left:10px">正解 ${ss.ok} / ${ss.done}</span>` : ''}` : '';
   return `<button class="backbtn" data-act="phome">‹ ホーム</button><div class="qhead"><span>${pos}${PR.only === 'word' ? `<span style="margin-left:10px">ミッション ${Math.min(missionCount(), S.missionN)} / ${S.missionN}${missionCount() >= S.missionN ? ' ✓' : ''}</span>` : ''}</span><span class="tag">${esc(it?.genre || TYPE_LABEL[it?.type] || '')}</span></div>
 <div class="micb" id="micbanner"></div>
 <div class="qcard"><div class="qja" id="qja">${q ? markJa(q.ja, q.mark) : '<span class="spin"></span> <span class="mut">問題を準備中…</span>'}</div>
-${q && q.target && !sameTM(q) ? `<div style="margin-top:10px">${PR.hint ? `<span class="mut sm">指定表現：</span><b>${esc(q.target)}</b>` : '<button class="mini" data-act="hint">ヒントを見る</button>'}</div>` : ''}</div>
+${q ? hintBlock(q) : ''}
 <div class="ansrow"><textarea id="ans" data-in="draft" rows="3" placeholder="英語で話すか、入力してください" autocapitalize="off" autocomplete="off" spellcheck="false">${esc(PR.draft)}</textarea>
 <div class="mcol"><button class="micbtn" data-mic="ans" data-act="mic" data-arg="ans" aria-label="マイク">${ICON.mic}</button><button class="undobtn" data-act="undo" data-arg="ans" aria-label="取り消し">↶<small>取消</small></button></div></div>
 <div class="btmbar">${PR.busy ? '<div class="btn full" style="flex:1"><span class="spin"></span> 採点中…</div>' :
@@ -1108,10 +1147,10 @@ ${last ? `- fix: 学習者の最後の発話 "${last.en}" をもっと自然に�
 - ja: reply の日本語訳
 JSON: {"fix":null,"reply":"","ja":""}`, { temp: 0.8 });
     if (last && j.fix && j.fix.natural) last.fix = j.fix;
-    TK.msgs.push({ role: 'ai', en: j.reply, ja: j.ja });
+    TK.failed = false; TK.msgs.push({ role: 'ai', en: j.reply, ja: j.ja });
     TK.busy = false; render(); scrollChat();
     say(j.reply, 'en', 'AI');
-  } catch (e) { aiErr(e); TK.busy = false; render(); }
+  } catch (e) { aiErr(e); TK.failed = true; TK.busy = false; render(); }
 }
 function scrollChat() { setTimeout(() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }), 30); }
 // 答えに詰まったときのヒント（返し方の例）
@@ -1195,7 +1234,7 @@ ${TK.mixList.length ? `<div class="xs mut" style="margin-top:6px">使ってみ�
 <div style="margin-top:8px">${TK.msgs.map((m, i) => m.role === 'ai'
     ? `<div class="msg ai"><div>${esc(m.en)}</div><div class="row" style="gap:2px;margin-top:4px"><button class="mini" data-act="say" data-say="${esc(m.en)}" data-lang="en">▶ 再生</button><button class="mini" data-act="tkja" data-arg="${i}">${TK.jaOpen[i] ? '訳を閉じる' : '日本語訳'}</button></div>${TK.jaOpen[i] ? `<div class="mj">${esc(m.ja)}</div>` : ''}</div>`
     : `<div class="msg me">${esc(m.en)}</div>${m.fix ? `<div class="fix"><b>自然に言うと：</b>${esc(m.fix.natural)} <button class="mini" data-act="say" data-say="${esc(m.fix.natural)}" data-lang="en">▶</button><div class="xs mut">${esc(m.fix.explain)} <button class="mini" data-act="say" data-say="${esc(m.fix.explain)}" data-lang="ja" data-explain="1">解説を聞く</button></div></div>` : ''}`).join('')}
-${TK.busy ? '<div class="msg ai"><span class="spin"></span></div>' : ''}</div>
+${TK.busy ? '<div class="msg ai"><span class="spin"></span></div>' : TK.failed ? '<button class="btn sm" style="margin:6px 0" data-act="tkretry">↻ 返事をもう一度もらう</button>' : ''}</div>
 <div class="ansrow"><textarea id="tkin" data-in="tkdraft" rows="2" placeholder="英語で話すか入力">${esc(TK.draft)}</textarea><div class="mcol"><button class="micbtn" data-mic="tkin" data-act="mic" data-arg="tkin">${ICON.mic}</button><button class="undobtn" data-act="undo" data-arg="tkin" aria-label="取り消し">↶<small>取消</small></button></div></div>
 ${TK.hintBusy ? '<div class="hintbox"><span class="spin"></span> 返し方を考え中…</div>' : TK.hints ? `<div class="hintbox"><div class="xs" style="font-weight:700;color:var(--ac);margin-bottom:4px">💡 こう答えてみよう</div>${TK.hints.map((h, i) => `<div class="hint"><div class="row" style="gap:6px"><div style="flex:1"><div class="en" style="font-size:15px">${esc(h.en)}</div><div class="xs mut">${esc(h.ja)}${h.tip ? ' ・ ' + esc(h.tip) : ''}</div></div>${sayBtn(h.en)}</div><button class="mini" data-act="tkusehint" data-arg="${i}">この文を使う</button></div>`).join('')}<div class="xs mut">そのまま言うか、「この文を使う」で入力欄に入れてから直して送れます</div></div>` : ''}
 <div class="row" style="margin-top:8px;gap:8px"><button class="btn" style="min-width:104px" data-act="tkhint" ${TK.busy || TK.hintBusy ? 'disabled' : ''}>💡 ヒント</button><button class="btn pri" style="flex:1" data-act="tksend" ${TK.busy ? 'disabled' : ''}>送信</button></div>`;
@@ -1432,7 +1471,7 @@ const A = {
   startword: () => startSet('word'),
   recog: () => markRecognized(),
   phome: () => { mic.stop(); stopAudio(); PR.view = 'home'; render(); window.scrollTo(0, 0); },
-  hint: () => { PR.hint = true; render(); },
+  hint: () => { PR.hint = (PR.hint || 0) + 1; render(); if (mic.on) { const el = $('#ans'); if (el) el.value = PR.draft; } },
   undo: id => mic.undo(id),
   mic: id => {
     if (mic.on && mic.targetId === id) { mic.stop(); return; }
@@ -1476,6 +1515,7 @@ const A = {
   },
   tksend: () => talkSend(),
   tkhint: () => talkHint(),
+  tkretry: () => { TK.failed = false; talkTurn(); },
   tkusehint: i => { const h = (TK.hints || [])[+i]; if (!h) return; TK.draft = h.en; const el = $('#tkin'); if (el) { el.value = h.en; el.focus(); } if (mic.on && mic.targetId === 'tkin') mic.typed(el); },
   tkja: i => { TK.jaOpen[i] = !TK.jaOpen[i]; render(); },
   tkend: () => talkEnd(),
