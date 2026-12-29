@@ -114,8 +114,8 @@ label.f{display:block;font-size:13px;color:var(--mut);margin:12px 0 4px}
 .score .s{font-size:52px;font-weight:700;line-height:1}
 .score .s small{font-size:18px}
 .lab{padding:3px 12px;border-radius:99px;font-weight:700;font-size:14px}
-.lab.ok{background:var(--oks);color:var(--ok)}.lab.ng{background:var(--ngs);color:var(--ng)}
-.s.ok{color:var(--ok)}.s.ng{color:var(--ng)}
+.lab.ok{background:var(--oks);color:var(--ok)}.lab.ng{background:var(--acs);color:var(--ac)}
+.s.ok{color:var(--ok)}.s.ng{color:var(--ac)}
 .steps{display:flex;gap:4px;margin:14px 0 4px}
 .steps .st{flex:1;font-size:10.5px;text-align:center;color:var(--mut);padding-top:7px;border-top:4px solid var(--line);transition:.2s;line-height:1.3}
 .steps .st.done{border-top-color:color-mix(in srgb,var(--ac) 45%,transparent)}
@@ -127,8 +127,9 @@ label.f{display:block;font-size:13px;color:var(--mut);margin:12px 0 4px}
 .say{border:0;background:var(--acs);color:var(--ac);width:34px;height:34px;border-radius:50%;display:inline-grid;place-items:center;flex:none;vertical-align:middle}
 .say svg{width:17px;height:17px;fill:currentColor}
 .iss{margin:6px 0;padding-left:0;list-style:none}
-.iss li{padding:8px 10px;border-radius:10px;background:var(--ngs);margin-bottom:6px;font-size:14px}
-.iss li b{color:var(--ng)}
+.iss li{padding:8px 10px;border-radius:10px;background:var(--acs);margin-bottom:6px;font-size:14px}
+.iss li b{color:var(--ac)}
+.goodpt{background:var(--oks);color:var(--ok);border-radius:12px;padding:10px 14px;font-size:14px;margin:12px 0;font-weight:500}
 .gram{background:var(--acs);border-radius:12px;padding:10px 14px;font-size:14px}
 .gram div{padding:2px 0}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
@@ -216,7 +217,7 @@ const ICON = {
 const sayBtn = (text, lang = 'en') => text ? `<button class="say" data-act="say" data-say="${esc(text)}" data-lang="${lang}" aria-label="再生">${ICON.say}</button>` : '';
 
 // ================= state (localStorage) =================
-const APP_VERSION = 'v0.3.9 (2026-12-29 23:40)';
+const APP_VERSION = 'v0.4.0 (2026-12-29 23:55)';
 const KEY = 'boote-drill-v1';
 const DEF = {
   items: [], days: {}, talk: {}, read: {}, reads: [], corr: [], scenes: [],
@@ -360,6 +361,13 @@ function cleanPcm(bytes, rate) {
   const th = Math.max(150, peak * 0.06);
   let st = 0; while (st < n && rms(st) < th) st += win;
   let en = n - win; while (en > st && rms(en) < th) en -= win;
+  // 末尾の「話し終わったあとの短い雑音」を落とす：0.12秒以上の無音のあとに続く0.5秒未満の音は捨てる（2回まで）
+  for (let k = 0; k < 2; k++) {
+    let a = en; while (a > st && rms(a) >= th) a -= win;          // 最後の音のかたまりの始まり
+    let g = a; while (g > st && rms(g) < th) g -= win;            // その前の無音の始まり
+    const burst = (en - a) / rate, gap = (a - g) / rate;
+    if (a > st && burst < 0.5 && gap >= 0.12 && (g - st) / rate > 0.4) en = g; else break;
+  }
   st = Math.max(0, st - Math.round(rate * 0.06)); en = Math.min(n, en + win + Math.round(rate * 0.12));
   const body = src.subarray(st, en);
   const fi = Math.min(body.length, Math.round(rate * 0.01)), fo = Math.min(body.length, Math.round(rate * 0.06));
@@ -384,7 +392,7 @@ let ttsSys = true; // システム指示を受け付けないモデルなら、�
 let ttsWarned = false;
 function geminiWav(text) {
   const lang = /[\u3040-\u30ff\u4e00-\u9faf]/.test(text) ? 'ja' : 'en';
-  const k = `s4|${S.ttsModel}|${S.gvoice}|${text}`;
+  const k = `s5|${S.ttsModel}|${S.gvoice}|${text}`;
   if (ttsMem.has(k)) return ttsMem.get(k);
   const p = (async () => {
     const c = await idb.get('tts', k).catch(() => null);
@@ -760,6 +768,11 @@ function soundsLike(a, b) {
 }
 // 出題が単語（文になっていない短い語句）かどうか
 function isWordQ(q) { const m = String(q.model || '').trim(); const n = m.split(/\s+/).filter(Boolean).length; return n <= 1 || (n <= 3 && !/[.?!。？！]$/.test(m)); }
+// 解説の言葉づかい（辛口にしない）
+const TONE = `言葉づかいのルール：
+- 否定的な言葉（「間違い」「不自然」「ダメ」「誤り」「できていない」など）は使わない
+- 「〜にすると、もっと自然です」「〜とも言えます」のように前向きに言いかえる
+- 説明は短く、やさしい日本語で。責めたり、がっかりさせたりしない`;
 async function grade(q, ans) {
   const r = await grade0(q, ans);
   if (isWordQ(q)) {
@@ -772,7 +785,8 @@ async function grade0(q, ans) {
   if (!ans.trim()) return { score: 0, used: false, fixed: '', model: q.model, issues: [{ point: '未回答', why: '回答がありませんでした。模範解答で表現を確認しましょう。' }], grammar: [] };
   if (S.apiKey) {
     try {
-      const j = await ai(`あなたは英語コーチです。日本人学習者の瞬間英作文を採点してください。
+      const j = await ai(`あなたは、学習者を励ますやさしい英語コーチです。日本人学習者の瞬間英作文を採点してください。
+${TONE}
 問題文(日本語): ${q.ja}
 ${q.target ? `指定表現: "${q.target}"（日本語の下線部: ${q.mark || '-'}）` : '指定表現: なし（文全体の意味と自然さだけで採点する）'}
 模範解答例: ${q.model}
@@ -783,10 +797,11 @@ ${q.target ? `指定表現: "${q.target}"（日本語の下線部: ${q.mark || '
 - 意味の正確さと文法・自然さで 0〜100 点。完全に自然で正確なら100点。${q.target ? '指定表現を使っていなければ最大60点' : '模範解答と言い回しが違っても、意味が正確で自然なら高得点にする'}
 - fixed: 学習者の回答を最小限直した自然な英文（直す必要がなければ回答そのまま）
 - model: ${q.target ? '指定表現を使った' : ''}最も自然な模範解答（基本は模範解答例を尊重）
-- issues: 不自然・誤りの箇所 [{"point":"該当箇所（英語）","why":"なぜ不自然か（日本語1文）"}]。なければ空配列
+- good: 回答のよかった点（日本語・短い1文。伝わる点・使えている語句など、具体的に）
+- issues: もっと自然にするコツ（最大2つ）[{"point":"該当箇所（英語）","why":"「〜にすると、もっと自然です」のような前向きな一言（日本語1文）"}]。なければ空配列
 - grammar: ${isWordQ(q) ? '単語の問題なので空配列 []' : '文法・表現のポイント（日本語、各1文、2〜3個）'}
-JSON形式: {"score":0,"used":true,"fixed":"","model":"","issues":[],"grammar":[]}`, { temp: 0.2, think: false });
-      return { score: Math.max(0, Math.min(100, Math.round(+j.score || 0))), used: q.target ? !!j.used : true, fixed: j.fixed || '', model: j.model || q.model, issues: j.issues || [], grammar: j.grammar || [] };
+JSON形式: {"score":0,"used":true,"good":"","fixed":"","model":"","issues":[],"grammar":[]}`, { temp: 0.2, think: false });
+      return { score: Math.max(0, Math.min(100, Math.round(+j.score || 0))), used: q.target ? !!j.used : true, fixed: j.fixed || '', model: j.model || q.model, good: j.good || '', issues: (j.issues || []).slice(0, 2), grammar: j.grammar || [] };
     } catch (e) { aiErr(e); }
   }
   const g = localGrade(q, ans);
@@ -829,7 +844,7 @@ const nrm = x => String(x || '').toLowerCase().replace(/[^a-z0-9' ]/g, '').repla
 // 単語の問題で、指定表現と模範解答が同じもの
 const sameTM = (q, r) => !!q.target && isWordQ(q) && nrm(q.target) === nrm((r && r.model) || q.model);
 function explainText(r) {
-  const a = (r.issues || []).map(i => i.why).filter(Boolean).join(' ');
+  const a = [r.good, ...(r.issues || []).map(i => i.why)].filter(Boolean).join(' ');
   const g = (r.grammar || []).filter(Boolean);
   return [a, g.length ? '文法と表現のポイント。' + g.join(' ') : ''].filter(Boolean).join(' ');
 }
@@ -942,7 +957,7 @@ ${q && q.target && !sameTM(q) ? `<div style="margin-top:10px">${PR.hint ? `<span
 function vResult() {
   const r = PR.res, q = PR.q; const it = S.items.find(i => i.id === q.itemId) || PR.item || {};
   const perfect = r.score >= 100;
-  const label = perfect ? '完璧！' : r.ok ? '合格' : r.score >= 40 ? 'もう一歩' : '要復習';
+  const label = perfect ? '完璧！' : r.ok ? '合格' : r.score >= 40 ? 'もう一歩' : 'あと少し';
   const same = sameTM(q, r);
   const steps = perfect ? ['スコア', same ? '正解' : '模範解答'] : same ? STEPW : q.target ? STEP6 : STEP4;
   const norm = x => String(x || '').toLowerCase().replace(/[^a-z0-9' ]/g, '').replace(/\s+/g, ' ').trim();
@@ -958,8 +973,9 @@ ${q.target && !same ? `<div class="blk"><div class="h">指定表現</div><div cl
 <div class="blk"><div class="h">あなたの回答</div><div class="en">${r.ans ? esc(r.ans) : '<span class="mut">（なし）</span>'}</div>${r.heard ? `<div class="xs mut">音声認識では「${esc(r.heard)}」でしたが、正解と音が近いため聞き違いとみなして正解にしました。</div>` : ''}${r.manual ? '<div class="xs mut">認識ミスとして正解にしました。</div>' : ''}${isWordQ(q) && !r.ok && r.ans && !r.passed ? '<button class="mini" style="margin-top:4px" data-act="recog">正しく言えた（認識ミス）→ 正解にする</button>' : ''}</div>
 <div class="blk"><div class="h">${same ? '正解' : '模範解答'}</div><div class="row"><div class="en" style="flex:1"><b>${esc(r.model)}</b>${same ? `<div class="sm mut">${esc(it.ja || '')}${it.note ? ' ／ ' + esc(it.note) : ''}</div>` : ''}${!q.target && it.note ? `<div class="sm mut">${esc(it.note)}</div>` : ''}</div>${sayBtn(r.model)}</div></div>
 </div>
-${!perfect && (showFix || hasIss) ? `<h3>どこが不自然？</h3>
-${showFix ? `<div class="card" style="padding:10px 14px"><div class="row"><div style="flex:1"><span class="xs" style="color:var(--ok);font-weight:700">あなたの文を直すと</span><br>${esc(r.fixed)}</div>${sayBtn(r.fixed)}</div></div>` : ''}
+${!perfect && r.good ? `<div class="goodpt">👍 ${esc(r.good)}</div>` : ''}
+${!perfect && (showFix || hasIss) ? `<h3>もっと自然にするコツ</h3>
+${showFix ? `<div class="card" style="padding:10px 14px"><div class="row"><div style="flex:1"><span class="xs" style="color:var(--ok);font-weight:700">あなたの文をととのえると</span><br>${esc(r.fixed)}</div>${sayBtn(r.fixed)}</div></div>` : ''}
 ${hasIss ? `<ul class="iss">${r.issues.map(i => `<li><b>${esc(i.point)}</b> — ${esc(i.why)}</li>`).join('')}</ul>` : ''}` : ''}
 ${r.grammar?.length ? `<div class="row" style="justify-content:space-between;margin:18px 0 8px"><h3 style="margin:0">文法の整理</h3>${explainText(r) ? `<button class="mini" data-act="explain">▶ 解説を聞く</button>` : ''}</div><div class="gram">${r.grammar.map(g => `<div>・${esc(g)}</div>`).join('')}</div>` : ''}
 <div class="btmbar"><button class="btn sub" style="min-width:104px" data-act="retry">もう一度言う</button><button class="btn pri go" data-act="next">次へ</button></div>
@@ -1081,7 +1097,7 @@ ${talkContext()}
 これまでの会話:
 ${hist || '（まだなし）'}
 指示:
-${last ? `- fix: 学習者の最後の発話 "${last.en}" に不自然・誤りがあれば {"natural":"自然に言うとこうなる英文","explain":"日本語の短い解説（1〜2文）"}、問題なければ null` : '- fix: null'}
+${last ? `- fix: 学習者の最後の発話 "${last.en}" をもっと自然にできるなら {"natural":"自然に言うとこうなる英文","explain":"前向きな日本語の短い一言（否定的な言葉は使わない）"}、十分自然なら null` : '- fix: null'}
 - reply: あなたの次の英語発話（1〜3文。${last ? '相手に反応し' : '会話を始め'}、質問などで会話を続ける）
 - ja: reply の日本語訳
 JSON: {"fix":null,"reply":"","ja":""}`, { temp: 0.8 });
@@ -1172,7 +1188,9 @@ async function doCorrect() {
   const t = CR.text.trim(); if (!t) { toast('英文を入力してください'); return; }
   mic.stop(); CR.busy = true; render();
   try {
-    const j = await ai(`英文添削をしてください。入力は英文、または日英混じり文（日本語部分は英語で言いたい内容）です。音声入力の可能性があるため大文字・句読点の違いは問題にしないでください。
+    const j = await ai(`やさしい英語コーチとして英文添削をしてください。
+${TONE}
+入力は英文、または日英混じり文（日本語部分は英語で言いたい内容）です。音声入力の可能性があるため大文字・句読点の違いは問題にしないでください。
 入力: "${t}"
 JSON: {"minimal":"意味を変えず最小限だけ直した英文","natural":"よりネイティブらしい自然な表現","points":[{"before":"元の箇所","after":"修正後","why":"日本語で理由"}],"grammar":["日本語で文法の整理（1文ずつ）"],"explain":"音声で読み上げる日本語の解説（2〜3文）"}`, { temp: 0.3 });
     CR.res = { ...j, input: t, date: Date.now() };
