@@ -176,6 +176,7 @@ details.sec .sb{padding:0 16px 12px;border-top:1px solid var(--line)}
 .startbar{position:fixed;left:0;right:0;bottom:calc(64px + env(safe-area-inset-bottom));z-index:25;max-width:720px;margin:0 auto;display:flex;align-items:center;gap:10px;padding:10px 16px;background:color-mix(in srgb,var(--bg) 92%,transparent);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border-top:1px solid var(--line)}
 .startbar .sb-t{flex:1;min-width:0;font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .startbar .btn{min-height:46px;flex:none}
+.backbtn{border:0;background:none;color:var(--ac);font-weight:700;font-size:15px;padding:4px 2px 8px;display:inline-flex;align-items:center;gap:2px}
 .grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .stat .v small{font-size:13px;margin-left:2px;font-weight:500}
 details{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 14px;margin:10px 0}
@@ -220,7 +221,7 @@ const ICON = {
 const sayBtn = (text, lang = 'en') => text ? `<button class="say" data-act="say" data-say="${esc(text)}" data-lang="${lang}" aria-label="再生">${ICON.say}</button>` : '';
 
 // ================= state (localStorage) =================
-const APP_VERSION = 'v0.4.1 (2026-12-30 00:05)';
+const APP_VERSION = 'v0.4.2 (2026-12-30 00:15)';
 const KEY = 'boote-drill-v1';
 const DEF = {
   items: [], days: {}, talk: {}, read: {}, reads: [], corr: [], scenes: [],
@@ -948,7 +949,7 @@ function missionCard() {
 function vQuestion() {
   const s = PR.set, q = PR.q, it = PR.item;
   const ss = PR.sess; const pos = ss ? `${ss.no}問目${ss.done ? `<span style="margin-left:10px">正解 ${ss.ok} / ${ss.done}</span>` : ''}` : '';
-  return `<div class="qhead"><span>${pos}${PR.only === 'word' ? `<span style="margin-left:10px">ミッション ${Math.min(missionCount(), S.missionN)} / ${S.missionN}${missionCount() >= S.missionN ? ' ✓' : ''}</span>` : ''}</span><span class="tag">${esc(it?.genre || TYPE_LABEL[it?.type] || '')}</span></div>
+  return `<button class="backbtn" data-act="phome">‹ ホーム</button><div class="qhead"><span>${pos}${PR.only === 'word' ? `<span style="margin-left:10px">ミッション ${Math.min(missionCount(), S.missionN)} / ${S.missionN}${missionCount() >= S.missionN ? ' ✓' : ''}</span>` : ''}</span><span class="tag">${esc(it?.genre || TYPE_LABEL[it?.type] || '')}</span></div>
 <div class="micb" id="micbanner"></div>
 <div class="qcard"><div class="qja" id="qja">${q ? markJa(q.ja, q.mark) : '<span class="spin"></span> <span class="mut">問題を準備中…</span>'}</div>
 ${q && q.target && !sameTM(q) ? `<div style="margin-top:10px">${PR.hint ? `<span class="mut sm">指定表現：</span><b>${esc(q.target)}</b>` : '<button class="mini" data-act="hint">ヒントを見る</button>'}</div>` : ''}</div>
@@ -966,7 +967,7 @@ function vResult() {
   const norm = x => String(x || '').toLowerCase().replace(/[^a-z0-9' ]/g, '').replace(/\s+/g, ' ').trim();
   const showFix = r.fixed && norm(r.fixed) !== norm(r.ans) && norm(r.fixed) !== norm(r.model);
   const hasIss = (r.issues || []).length;
-  return `<div class="card" style="padding:12px 16px"><div class="score"><span class="s ${r.ok ? 'ok' : 'ng'}" style="font-size:40px">${r.score}<small>点</small></span><span class="lab ${r.ok ? 'ok' : 'ng'}">${label}</span>
+  return `<button class="backbtn" data-act="phome">‹ ホーム</button><div class="card" style="padding:12px 16px"><div class="score"><span class="s ${r.ok ? 'ok' : 'ng'}" style="font-size:40px">${r.score}<small>点</small></span><span class="lab ${r.ok ? 'ok' : 'ng'}">${label}</span>
 ${!q.target || same ? '' : r.used ? '<span class="xs mut">指定表現 ✓</span>' : '<span class="xs" style="color:var(--ng)">指定表現 ✗</span>'}<button class="say" style="margin-left:auto" data-act="replay" aria-label="自動再生をもう一度">${ICON.play}</button></div>
 ${S.auto ? `<div class="steps" style="margin:10px 0 0">${steps.map(s => `<div class="st">${s}</div>`).join('')}</div>` : ''}</div>
 ${r.cleared ? `<div class="mission clear" style="justify-content:center;font-weight:700">🎉 今日のミッション クリア！（単語${S.missionN}問正解）</div>` : ''}
@@ -1167,7 +1168,7 @@ ${S.scenes.length ? `<div class="list">${sortedScenes().map((s, i, a) => `${(s.c
 <div class="startbar"><div class="sb-t">${esc(TK.mode === 'scene' ? (S.scenes.find(s => s.id === TK.sceneId)?.title || 'シチュエーションを選んでください') : 'テーマ：' + TK.theme)}</div><button class="btn pri" data-act="tkstart">会話をはじめる</button></div>`;
 }
 function vChat() {
-  return `<div class="row" style="justify-content:space-between"><span class="tag">${esc(TK.mode === 'scene' ? (S.scenes.find(s => s.id === TK.sceneId)?.title || '') : TK.theme)}</span><button class="btn sm" data-act="tkend">終了してフィードバック</button></div>
+  return `<div class="row" style="justify-content:space-between;margin-bottom:6px"><button class="backbtn" data-act="tkback">‹ 戻る</button></div><div class="row" style="justify-content:space-between"><span class="tag">${esc(TK.mode === 'scene' ? (S.scenes.find(s => s.id === TK.sceneId)?.title || '') : TK.theme)}</span><button class="btn sm" data-act="tkend">終了してフィードバック</button></div>
 ${TK.mixList.length ? `<div class="xs mut" style="margin-top:6px">使ってみよう：${TK.mixList.map(esc).join(' / ')}</div>` : ''}
 <div style="margin-top:8px">${TK.msgs.map((m, i) => m.role === 'ai'
     ? `<div class="msg ai"><div>${esc(m.en)}</div><div class="row" style="gap:2px;margin-top:4px"><button class="mini" data-act="say" data-say="${esc(m.en)}" data-lang="en">▶ 再生</button><button class="mini" data-act="tkja" data-arg="${i}">${TK.jaOpen[i] ? '訳を閉じる' : '日本語訳'}</button></div>${TK.jaOpen[i] ? `<div class="mj">${esc(m.ja)}</div>` : ''}</div>`
@@ -1179,7 +1180,7 @@ ${TK.busy ? '<div class="msg ai"><span class="spin"></span></div>' : ''}</div>
 function vTalkFb() {
   if (TK.busy) return '<div class="empty"><span class="spin"></span> フィードバックを作成中…</div>';
   const f = TK.fb;
-  return `<h2>会話のフィードバック</h2>${f ? `<div class="card">${esc(f.summary)}</div>
+  return `<button class="backbtn" data-act="tkreset">‹ トークのトップへ</button><h2>会話のフィードバック</h2>${f ? `<div class="card">${esc(f.summary)}</div>
 <h3>良かった点</h3><div class="gram" style="background:var(--oks)">${(f.good || []).map(g => `<div>・${esc(g)}</div>`).join('')}</div>
 <h3>改善点</h3><div class="gram" style="background:var(--ngs)">${(f.improve || []).map(g => `<div>・${esc(g)}</div>`).join('')}</div>
 <h3>覚えておきたい表現</h3><div class="list">${(f.phrases || []).map((p, i) => { const has = S.items.some(x => x.en.toLowerCase() === String(p.en).toLowerCase()); return `<div class="it"><div class="t"><div class="e">${esc(p.en)}</div><div class="j">${esc(p.ja)}</div></div>${sayBtn(p.en)}<button class="btn sm ${has ? '' : 'pri'}" data-act="tksave" data-arg="${i}" ${has ? 'disabled' : ''}>${has ? '保存済' : '＋保存'}</button></div>`; }).join('')}</div>` : '<div class="empty">フィードバックを取得できませんでした</div>'}
@@ -1407,7 +1408,7 @@ const A = {
   start: () => startSet(),
   startword: () => startSet('word'),
   recog: () => markRecognized(),
-  phome: () => { PR.view = 'home'; render(); },
+  phome: () => { mic.stop(); stopAudio(); PR.view = 'home'; render(); window.scrollTo(0, 0); },
   hint: () => { PR.hint = true; render(); },
   undo: id => mic.undo(id),
   mic: id => {
@@ -1454,7 +1455,8 @@ const A = {
   tkja: i => { TK.jaOpen[i] = !TK.jaOpen[i]; render(); },
   tkend: () => talkEnd(),
   tksave: i => { const p = TK.fb.phrases[+i]; S.items.push(Object.assign(mkItem(/\s/.test(p.en.trim()) ? 'phrase' : 'word', p.en, p.ja, 'トーク', '', '', '', 'トークから保存'), { local: true })); save(); toast('保存しました'); render(); },
-  tkreset: () => { TK.view = 'setup'; render(); },
+  tkreset: () => { TK.view = 'setup'; render(); window.scrollTo(0, 0); },
+  tkback: () => { if (TK.msgs.some(m => m.role === 'me') && !confirm('会話を終了して戻りますか？（フィードバックは作りません）')) return; mic.stop(); stopAudio(); TK.view = 'setup'; render(); window.scrollTo(0, 0); },
   // correction
   crlang: l => { CR.lang = l; if (mic.on && mic.targetId === 'crin') mic.stop(); render(); },
   crgo: () => doCorrect(),
