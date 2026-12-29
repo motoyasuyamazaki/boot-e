@@ -224,7 +224,7 @@ const ICON = {
 const sayBtn = (text, lang = 'en') => text ? `<button class="say" data-act="say" data-say="${esc(text)}" data-lang="${lang}" aria-label="再生">${ICON.say}</button>` : '';
 
 // ================= state (localStorage) =================
-const APP_VERSION = 'v0.4.5 (2026-12-30 01:00)';
+const APP_VERSION = 'v0.4.6 (2026-12-30 01:10)';
 const KEY = 'boote-drill-v1';
 const DEF = {
   items: [], days: {}, talk: {}, read: {}, reads: [], corr: [], scenes: [],
@@ -1148,29 +1148,32 @@ ${last ? `- fix: 学習者の最後の発話 "${last.en}" をもっと自然に�
 JSON: {"fix":null,"reply":"","ja":""}`, { temp: 0.8 });
     if (last && j.fix && j.fix.natural) last.fix = j.fix;
     TK.failed = false; TK.msgs.push({ role: 'ai', en: j.reply, ja: j.ja });
+    if (S.apiKey) fetchHints(); // ヒントを先に用意しておく
     TK.busy = false; render(); scrollChat();
     say(j.reply, 'en', 'AI');
   } catch (e) { aiErr(e); TK.failed = true; TK.busy = false; render(); }
 }
 function scrollChat() { setTimeout(() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }), 30); }
-// 答えに詰まったときのヒント（返し方の例）
+// 答えに詰まったときのヒント（返し方の例）。AIの返事が届いた時点で裏で作っておき、押したらすぐ出す
+function fetchHints() {
+  const at = TK.msgs.length;
+  const hist = TK.msgs.slice(-8).map(m => `${m.role === 'ai' ? 'AI' : 'Learner'}: ${m.en}`).join('\n');
+  const p = ai(`英会話ロールプレイで、学習者（Learner）が次に何と返せばいいか迷っています。
+${talkContext()}
+直近の会話:
+${hist}
+AIの最後の発話への、学習者の自然な返し方の例を3つ。立場と目的に合い、会話が前に進む1〜2文。レベルに合わせる。言い方を少しずつ変える。${TK.mixList.length ? `使えるなら次の表現を1つ入れる: ${TK.mixList.join(', ')}` : ''}
+ja: 日本語訳、tip: 使いどころ（日本語15字以内・前向きに）
+JSON: {"hints":[{"en":"","ja":"","tip":""}]}`, { temp: 0.6, think: false, lite: true })
+    .then(j => (j.hints || []).filter(h => h && h.en).slice(0, 3));
+  TK.hintJob = { at, p }; p.catch(() => { });
+  return TK.hintJob;
+}
 async function talkHint() {
   if (TK.busy || TK.hintBusy) return;
+  const job = TK.hintJob && TK.hintJob.at === TK.msgs.length ? TK.hintJob : fetchHints();
   TK.hintBusy = true; TK.hints = null; render(); scrollChat();
-  const hist = TK.msgs.map(m => `${m.role === 'ai' ? 'AI' : 'Learner'}: ${m.en}`).join('\n');
-  try {
-    const j = await ai(`英会話ロールプレイで、学習者（Learner）が次に何と返せばいいか迷っています。
-${talkContext()}
-これまでの会話:
-${hist}
-指示: AIの最後の発話に対する、学習者の自然な返し方の例を3つ作ってください。
-- 学習者の立場・目的に合い、会話が前に進む返事にする
-- レベルに合わせた長さと語彙（1〜2文）。3つは言い方や方向性を少しずつ変える
-- ${TK.mixList.length ? `使えるなら次の表現を1つ入れる: ${TK.mixList.join(', ')}` : '定番の言い回しを優先する'}
-- ja: その英文の日本語訳、tip: 使いどころの短い一言（日本語・前向きに）
-JSON: {"hints":[{"en":"","ja":"","tip":""}]}`, { temp: 0.7, think: false });
-    TK.hints = (j.hints || []).filter(h => h && h.en).slice(0, 3);
-  } catch (e) { aiErr(e); }
+  try { TK.hints = await job.p; } catch (e) { aiErr(e); TK.hintJob = null; }
   TK.hintBusy = false; render(); scrollChat();
 }
 async function talkSend() {
@@ -1511,7 +1514,7 @@ const A = {
     if (!S.apiKey) { toast('トークには Gemini APIキーが必要です'); return; }
     if (TK.mode === 'scene' && !S.scenes.find(s => s.id === TK.sceneId)) { toast('シチュエーションを選んでください（またはフリートーク）'); return; }
     TK.mixList = TK.mix ? pickItems(3).map(i => i.targetEn || i.en) : [];
-    TK.msgs = []; TK.fb = null; TK.jaOpen = {}; TK.draft = ''; TK.hints = null; TK.view = 'chat'; talkTurn();
+    TK.msgs = []; TK.fb = null; TK.jaOpen = {}; TK.draft = ''; TK.hints = null; TK.hintJob = null; TK.view = 'chat'; talkTurn();
   },
   tksend: () => talkSend(),
   tkhint: () => talkHint(),
