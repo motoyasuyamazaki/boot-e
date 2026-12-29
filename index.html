@@ -216,7 +216,7 @@ const ICON = {
 const sayBtn = (text, lang = 'en') => text ? `<button class="say" data-act="say" data-say="${esc(text)}" data-lang="${lang}" aria-label="再生">${ICON.say}</button>` : '';
 
 // ================= state (localStorage) =================
-const APP_VERSION = 'v0.3.6 (2026-12-29 23:00)';
+const APP_VERSION = 'v0.3.7 (2026-12-29 23:10)';
 const KEY = 'boote-drill-v1';
 const DEF = {
   items: [], days: {}, talk: {}, read: {}, reads: [], corr: [], scenes: [],
@@ -253,6 +253,23 @@ let S = load();
 function save() { S.updated = Date.now(); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('保存に失敗しました（容量不足の可能性）'); } }
 function mkItem(type, en, ja, genre = '', theme = '', targetEn = '', targetJa = '', note = '') {
   return { id: uid(), type, en, ja, genre, theme, targetEn, targetJa, note, ok: 0, ng: 0, last: 0, created: Date.now() };
+}
+const PRESET_SCENES = [
+  {"id": "p-culture-food", "cat": "日本の文化を説明", "title": "日本の食文化を紹介する", "me": "観光案内・レンタサイクル店のスタッフ", "partner": "初めて日本に来た海外からの観光客", "goal": "島の名物や和食のマナー（いただきます、箸の使い方など）をわかりやすく説明し、質問に答える"},
+  {"id": "p-culture-shrine", "cat": "日本の文化を説明", "title": "神社・お寺でのマナーを説明する", "me": "観光案内・レンタサイクル店のスタッフ", "partner": "神社に立ち寄りたい海外からの観光客", "goal": "鳥居のくぐり方、手水、お賽銭など参拝の作法とマナーを説明する"},
+  {"id": "p-culture-season", "cat": "日本の文化を説明", "title": "日本の季節の行事を紹介する", "me": "観光案内・レンタサイクル店のスタッフ", "partner": "日本の文化に興味がある海外からの観光客", "goal": "今の季節の行事や祭り（お正月、花見、お盆など）を紹介し、楽しみ方を伝える"},
+  {"id": "p-bike-choose", "cat": "自転車（レンタサイクル）", "title": "自転車の種類を説明しておすすめする", "me": "レンタサイクル店のスタッフ", "partner": "どの自転車を借りるか迷っている観光客", "goal": "MTB・クロスバイク・ミニベロの違いを説明し、体力や走るコースに合う1台を選んでもらう"},
+  {"id": "p-bike-desk", "cat": "自転車（レンタサイクル）", "title": "貸し出しの受付と料金・ルールを説明する", "me": "レンタサイクル店のスタッフ", "partner": "自転車を借りに来た観光客", "goal": "料金、返却時間、デポジット、鍵の使い方を説明して受付を済ませる"},
+  {"id": "p-bike-route", "cat": "自転車（レンタサイクル）", "title": "おすすめのサイクリングコースを案内する", "me": "レンタサイクル店のスタッフ", "partner": "島を自転車で回りたい観光客", "goal": "地図を見せながら潮見公園などのおすすめコース、所要時間、休憩場所、クーポンが使えるお店を案内する"},
+  {"id": "p-feedback", "cat": "感想を聞く", "title": "返却時に感想を聞く", "me": "レンタサイクル店のスタッフ", "partner": "サイクリングから戻ってきた観光客", "goal": "どこに寄ったか、楽しかったか、転倒や自転車のトラブルがなかったかを聞き、良ければレビューをお願いする"},
+  {"id": "p-safety-brief", "cat": "ライド中の注意", "title": "ライド前の安全説明をする", "me": "レンタサイクル店のスタッフ", "partner": "これから出発する観光客", "goal": "左側通行、一列走行、下り坂と急カーブでの減速、ギアの変え方、落ち葉や枝の飛び出しへの注意を伝え、理解できたか確認する"},
+  {"id": "p-safety-trouble", "cat": "ライド中の注意", "title": "ライド中のトラブルに対応する", "me": "レンタサイクル店のスタッフ", "partner": "パンクや道に迷って電話してきた観光客", "goal": "落ち着かせながら状況と現在地を聞き取り、近くのお店で電話を借りる方法など対処法を伝える"},
+];
+// 観光・レンタサイクルの業務シチュエーションを一度だけ追加する（削除したものは戻さない）
+if ((S.presetScenes || 0) < 1) {
+  const have = new Set(S.scenes.map(x => x.id));
+  PRESET_SCENES.forEach(x => { if (!have.has(x.id)) S.scenes.push({ ...x }); });
+  S.presetScenes = 1; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { }
 }
 if (!S.seeded) { S.items = SEED.map(a => mkItem(...a)); S.seeded = true; save(); }
 const bump = (obj, k = today()) => { S[obj][k] = (S[obj][k] || 0) + 1; };
@@ -1091,7 +1108,7 @@ function vTalk() {
   const opt = (k, arr) => `<div class="seg">${arr.map(v => `<button class="${TK[k] === v ? 'on' : ''}" data-act="tkopt" data-arg="${k}:${esc(v)}">${esc(v)}</button>`).join('')}</div>`;
   return `<h2>トーク</h2>${opt('mode', ['scene', 'free']).replace('>scene<', '>業務ロールプレイ<').replace('>free<', '>フリートーク<')}
 ${TK.mode === 'scene' ? `<h3>業務シチュエーション</h3>
-${S.scenes.length ? `<div class="list">${S.scenes.map(s => `<div class="it"><input type="radio" name="sc" data-ch="tkscene" value="${s.id}" ${TK.sceneId === s.id ? 'checked' : ''} style="width:20px;height:20px;accent-color:var(--ac)">
+${S.scenes.length ? `<div class="list">${S.scenes.map((s, i, a) => `${(s.cat || 'そのほか') !== ((a[i - 1] || {}).cat || (i ? 'そのほか' : '')) ? `<div class="xs" style="color:var(--ac);font-weight:700;padding:12px 0 2px">${esc(s.cat || 'そのほか')}</div>` : ''}<div class="it"><input type="radio" name="sc" data-ch="tkscene" value="${s.id}" ${TK.sceneId === s.id ? 'checked' : ''} style="width:20px;height:20px;accent-color:var(--ac)">
 <div class="t" data-act="tkpick" data-arg="${s.id}"><div class="e">${esc(s.title)}</div><div class="j">自分: ${esc(s.me)} ／ 相手: ${esc(s.partner)}<br>${esc(s.goal)}</div></div><button class="mini" style="color:var(--ng)" data-act="tkdel" data-arg="${s.id}">削除</button></div>`).join('')}</div>` : '<div class="empty sm">まだ登録がありません</div>'}
 <details><summary>手動で登録する</summary>
 <label class="f">タイトル</label><input type="text" id="sc_t" placeholder="例：海外取引先との納期交渉">
