@@ -177,6 +177,8 @@ details.sec .sb{padding:0 16px 12px;border-top:1px solid var(--line)}
 .startbar .sb-t{flex:1;min-width:0;font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .startbar .btn{min-height:46px;flex:none}
 .backbtn{border:0;background:none;color:var(--ac);font-weight:700;font-size:15px;padding:4px 2px 8px;display:inline-flex;align-items:center;gap:2px}
+.hintbox{background:var(--acs);border-radius:14px;padding:10px 12px;margin-top:10px}
+.hint{background:var(--bg);border-radius:10px;padding:8px 10px;margin:6px 0}
 .grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .stat .v small{font-size:13px;margin-left:2px;font-weight:500}
 details{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 14px;margin:10px 0}
@@ -221,7 +223,7 @@ const ICON = {
 const sayBtn = (text, lang = 'en') => text ? `<button class="say" data-act="say" data-say="${esc(text)}" data-lang="${lang}" aria-label="再生">${ICON.say}</button>` : '';
 
 // ================= state (localStorage) =================
-const APP_VERSION = 'v0.4.2 (2026-12-30 00:15)';
+const APP_VERSION = 'v0.4.3 (2026-12-30 00:30)';
 const KEY = 'boote-drill-v1';
 const DEF = {
   items: [], days: {}, talk: {}, read: {}, reads: [], corr: [], scenes: [],
@@ -1112,9 +1114,29 @@ JSON: {"fix":null,"reply":"","ja":""}`, { temp: 0.8 });
   } catch (e) { aiErr(e); TK.busy = false; render(); }
 }
 function scrollChat() { setTimeout(() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }), 30); }
+// 答えに詰まったときのヒント（返し方の例）
+async function talkHint() {
+  if (TK.busy || TK.hintBusy) return;
+  TK.hintBusy = true; TK.hints = null; render(); scrollChat();
+  const hist = TK.msgs.map(m => `${m.role === 'ai' ? 'AI' : 'Learner'}: ${m.en}`).join('\n');
+  try {
+    const j = await ai(`英会話ロールプレイで、学習者（Learner）が次に何と返せばいいか迷っています。
+${talkContext()}
+これまでの会話:
+${hist}
+指示: AIの最後の発話に対する、学習者の自然な返し方の例を3つ作ってください。
+- 学習者の立場・目的に合い、会話が前に進む返事にする
+- レベルに合わせた長さと語彙（1〜2文）。3つは言い方や方向性を少しずつ変える
+- ${TK.mixList.length ? `使えるなら次の表現を1つ入れる: ${TK.mixList.join(', ')}` : '定番の言い回しを優先する'}
+- ja: その英文の日本語訳、tip: 使いどころの短い一言（日本語・前向きに）
+JSON: {"hints":[{"en":"","ja":"","tip":""}]}`, { temp: 0.7, think: false });
+    TK.hints = (j.hints || []).filter(h => h && h.en).slice(0, 3);
+  } catch (e) { aiErr(e); }
+  TK.hintBusy = false; render(); scrollChat();
+}
 async function talkSend() {
   const t = TK.draft.trim(); if (!t || TK.busy) return;
-  mic.stop(); TK.msgs.push({ role: 'me', en: t }); TK.draft = ''; bump('talk'); save();
+  mic.stop(); TK.hints = null; TK.msgs.push({ role: 'me', en: t }); TK.draft = ''; bump('talk'); save();
   await talkTurn();
 }
 async function talkEnd() {
@@ -1175,7 +1197,8 @@ ${TK.mixList.length ? `<div class="xs mut" style="margin-top:6px">使ってみ�
     : `<div class="msg me">${esc(m.en)}</div>${m.fix ? `<div class="fix"><b>自然に言うと：</b>${esc(m.fix.natural)} <button class="mini" data-act="say" data-say="${esc(m.fix.natural)}" data-lang="en">▶</button><div class="xs mut">${esc(m.fix.explain)} <button class="mini" data-act="say" data-say="${esc(m.fix.explain)}" data-lang="ja" data-explain="1">解説を聞く</button></div></div>` : ''}`).join('')}
 ${TK.busy ? '<div class="msg ai"><span class="spin"></span></div>' : ''}</div>
 <div class="ansrow"><textarea id="tkin" data-in="tkdraft" rows="2" placeholder="英語で話すか入力">${esc(TK.draft)}</textarea><div class="mcol"><button class="micbtn" data-mic="tkin" data-act="mic" data-arg="tkin">${ICON.mic}</button><button class="undobtn" data-act="undo" data-arg="tkin" aria-label="取り消し">↶<small>取消</small></button></div></div>
-<button class="btn pri full" style="margin-top:8px" data-act="tksend" ${TK.busy ? 'disabled' : ''}>送信</button>`;
+${TK.hintBusy ? '<div class="hintbox"><span class="spin"></span> 返し方を考え中…</div>' : TK.hints ? `<div class="hintbox"><div class="xs" style="font-weight:700;color:var(--ac);margin-bottom:4px">💡 こう答えてみよう</div>${TK.hints.map((h, i) => `<div class="hint"><div class="row" style="gap:6px"><div style="flex:1"><div class="en" style="font-size:15px">${esc(h.en)}</div><div class="xs mut">${esc(h.ja)}${h.tip ? ' ・ ' + esc(h.tip) : ''}</div></div>${sayBtn(h.en)}</div><button class="mini" data-act="tkusehint" data-arg="${i}">この文を使う</button></div>`).join('')}<div class="xs mut">そのまま言うか、「この文を使う」で入力欄に入れてから直して送れます</div></div>` : ''}
+<div class="row" style="margin-top:8px;gap:8px"><button class="btn" style="min-width:104px" data-act="tkhint" ${TK.busy || TK.hintBusy ? 'disabled' : ''}>💡 ヒント</button><button class="btn pri" style="flex:1" data-act="tksend" ${TK.busy ? 'disabled' : ''}>送信</button></div>`;
 }
 function vTalkFb() {
   if (TK.busy) return '<div class="empty"><span class="spin"></span> フィードバックを作成中…</div>';
@@ -1449,9 +1472,11 @@ const A = {
     if (!S.apiKey) { toast('トークには Gemini APIキーが必要です'); return; }
     if (TK.mode === 'scene' && !S.scenes.find(s => s.id === TK.sceneId)) { toast('シチュエーションを選んでください（またはフリートーク）'); return; }
     TK.mixList = TK.mix ? pickItems(3).map(i => i.targetEn || i.en) : [];
-    TK.msgs = []; TK.fb = null; TK.jaOpen = {}; TK.draft = ''; TK.view = 'chat'; talkTurn();
+    TK.msgs = []; TK.fb = null; TK.jaOpen = {}; TK.draft = ''; TK.hints = null; TK.view = 'chat'; talkTurn();
   },
   tksend: () => talkSend(),
+  tkhint: () => talkHint(),
+  tkusehint: i => { const h = (TK.hints || [])[+i]; if (!h) return; TK.draft = h.en; const el = $('#tkin'); if (el) { el.value = h.en; el.focus(); } if (mic.on && mic.targetId === 'tkin') mic.typed(el); },
   tkja: i => { TK.jaOpen[i] = !TK.jaOpen[i]; render(); },
   tkend: () => talkEnd(),
   tksave: i => { const p = TK.fb.phrases[+i]; S.items.push(Object.assign(mkItem(/\s/.test(p.en.trim()) ? 'phrase' : 'word', p.en, p.ja, 'トーク', '', '', '', 'トークから保存'), { local: true })); save(); toast('保存しました'); render(); },
