@@ -224,7 +224,7 @@ const ICON = {
 const sayBtn = (text, lang = 'en') => text ? `<button class="say" data-act="say" data-say="${esc(text)}" data-lang="${lang}" aria-label="再生">${ICON.say}</button>` : '';
 
 // ================= state (localStorage) =================
-const APP_VERSION = 'v0.4.6 (2026-12-30 01:10)';
+const APP_VERSION = 'v0.4.7 (2026-12-30 01:25)';
 const KEY = 'boote-drill-v1';
 const DEF = {
   items: [], days: {}, talk: {}, read: {}, reads: [], corr: [], scenes: [],
@@ -321,6 +321,31 @@ const idb = (() => {
 
 // ================= Gemini =================
 const API = 'https://generativelanguage.googleapis.com/v1beta/models';
+// ================= AI 利用量の記録（費用の目安） =================
+// 100万トークンあたりの米ドル（有料枠の標準価格。2027年1月からの値上げにも対応）
+const PRICES = [
+  [/3\.8-flash-lite-tts/, 0.50, 6.00, 1.00, 12.00],
+  [/3\.8-flash-tts/, 0.50, 9.00, 1.00, 18.00],
+  [/3\.[0-9]-flash-lite/, 0.30, 2.50, 0.30, 2.50],
+  [/3\.[0-9]-flash/, 0.75, 3.75, 1.50, 7.50],
+  [/2\.5-flash-lite/, 0.10, 0.40, 0.10, 0.40],
+  [/2\.5-flash.*tts/, 0.50, 10.00, 0.50, 10.00],
+  [/2\.5-flash/, 0.30, 2.50, 0.30, 2.50],
+];
+const YEN = 150;
+const monthKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+function recordUsage(model, kind, meta, fallbackOut = 0) {
+  try {
+    const inT = +(meta?.promptTokenCount || 0), outT = +(meta?.candidatesTokenCount || 0) + +(meta?.thoughtsTokenCount || 0) || fallbackOut;
+    const row = PRICES.find(p => p[0].test(model)) || PRICES[3];
+    const late = new Date() >= new Date('2027-01-01T00:00:00+09:00');
+    const usd = (inT * (late ? row[3] : row[1]) + outT * (late ? row[4] : row[2])) / 1e6;
+    S.usage = S.usage || {}; const m = S.usage[monthKey()] = S.usage[monthKey()] || { calls: 0, usd: 0, text: 0, tts: 0, textUsd: 0, ttsUsd: 0 };
+    m.calls++; m.usd += usd; m[kind]++; m[kind + 'Usd'] += usd;
+    save();
+  } catch (e) { console.warn('usage', e); }
+}
+const yen = usd => usd * YEN < 1 ? (usd * YEN).toFixed(1) : Math.round(usd * YEN).toLocaleString('ja-JP');
 // 混雑（429/500/503/504）のときは少し待って再送し、それでもだめなら別のモデルで試す
 const BUSY = st => [429, 500, 502, 503, 504].includes(st);
 const FALLBACK_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash'];
@@ -336,7 +361,7 @@ async function ai(prompt, { temp = 0.7, lite = false, image = null, think = true
       body: JSON.stringify({ contents: [{ role: 'user', parts: [...(image ? [{ inline_data: { mime_type: image.mime, data: image.data } }] : []), { text: prompt }] }], generationConfig: { responseMimeType: 'application/json', temperature: temp, ...(nt ? { thinkingConfig: thinkCfg } : {}) } }),
     });
     if (!r.ok) { let m = ''; try { m = (await r.json()).error?.message; } catch { } const err = new Error(`Gemini ${r.status} ${m || ''}`); err.status = r.status; throw err; }
-    const j = await r.json();
+    const j = await r.json(); recordUsage(model, 'text', j.usageMetadata);
     const t = (j.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
     return JSON.parse(t.replace(/^\s*```(?:json)?\s*|\s*```\s*$/g, ''));
   };
@@ -431,6 +456,7 @@ function geminiWav(text) {
     if (!r.ok) { let m = ''; try { m = (await r.json()).error?.message || ''; } catch { } throw new Error(`TTS ${r.status} ${m}`); }
     const j = await r.json();
     const part = (j.candidates?.[0]?.content?.parts || []).find(x => x.inlineData);
+    recordUsage(S.ttsModel, 'tts', j.usageMetadata, part ? Math.round(atob(part.inlineData.data).length / 48000 * 25) : 0);
     if (!part) throw new Error('TTS no audio');
     const rate = +((/rate=(\d+)/.exec(part.inlineData.mimeType || '') || [])[1] || 24000);
     const blob = pcmToWav(cleanPcm(b64ToBytes(part.inlineData.data), rate), rate);
@@ -1398,12 +1424,23 @@ function vRec() {
   const top = `<div class="seg" style="margin:4px 0 14px">${[['rec', '記録'], ['set', '設定']].map(([k, v]) => `<button class="${tab === k ? 'on' : ''}" data-act="rectab" data-arg="${k}">${v}</button>`).join('')}</div>`;
   return top + (tab === 'rec' ? vRecords() : vSettings());
 }
+function usageCard() {
+  const u = S.usage || {}; const cur = u[monthKey()] || { calls: 0, usd: 0, text: 0, tts: 0, textUsd: 0, ttsUsd: 0 };
+  const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); const prev = u[monthKey(d)];
+  return `<h3>今月のAI利用</h3><div class="card" style="padding:12px 16px">
+<div class="row" style="align-items:baseline;gap:8px"><span style="font-size:28px;font-weight:700">約${yen(cur.usd)}円</span><span class="sm mut">（$${cur.usd.toFixed(3)}）・${cur.calls}回</span></div>
+<div class="setrow"><div class="sm">採点・会話・問題づくりなど</div><div class="sm">${cur.text}回・約${yen(cur.textUsd)}円</div></div>
+<div class="setrow"><div class="sm">Geminiの読み上げ音声</div><div class="sm">${cur.tts}回・約${yen(cur.ttsUsd)}円</div></div>
+${prev ? `<div class="setrow"><div class="sm mut">先月</div><div class="sm mut">${prev.calls}回・約${yen(prev.usd)}円</div></div>` : ''}
+<div class="xs mut" style="margin-top:6px">有料枠の料金で計算した目安です（1ドル=${YEN}円）。無料枠で使っている間は請求されません。保存済みの音声の再生は数えません。正確な金額は Google AI Studio の「Spend」で確認できます。この端末で使った分だけを数えています。</div></div>`;
+}
 function vRecords() {
   const weakAll = S.items.filter(i => i.ng > 0).sort((a, b) => (b.ng - b.ok * .5) - (a.ng - a.ok * .5)).slice(0, 10);
   const weak = UI.weakAll ? weakAll : weakAll.slice(0, 5);
   const stat = (v, k) => `<div class="stat"><div class="v">${v}</div><div class="k">${k}</div></div>`;
   const row = (k, v) => `<div class="setrow"><div>${k}</div><b>${v}</b></div>`;
   return `<div class="grid3">${stat(streak() + '<small>日</small>', '連続日数')}${stat(bestStreak() + '<small>日</small>', '自己ベスト')}${stat(sum(S.days) + '<small>問</small>', '解いた問題')}</div>
+${usageCard()}
 <h3>最近14週間</h3><div class="card" style="padding:12px">${heatmap()}</div>
 <h3>苦手な表現</h3>${weak.length ? `<div class="list">${weak.map((i, k) => `<div class="it"><b style="width:22px;color:var(--mut)">${k + 1}</b><div class="t"><div class="e">${esc(i.targetEn || i.en)}</div><div class="j">${esc(i.ja)}</div></div><div class="okng"><span class="o">○${i.ok}</span> / <span class="x">×${i.ng}</span></div></div>`).join('')}</div>
 ${weakAll.length > 5 ? `<button class="mini" style="margin-top:6px" data-act="weakall">${UI.weakAll ? '上位5件だけ表示' : `すべて表示（${weakAll.length}件）`}</button>` : ''}` : '<div class="empty sm">まだありません</div>'}
