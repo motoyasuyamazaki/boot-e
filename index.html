@@ -216,11 +216,11 @@ const ICON = {
 const sayBtn = (text, lang = 'en') => text ? `<button class="say" data-act="say" data-say="${esc(text)}" data-lang="${lang}" aria-label="再生">${ICON.say}</button>` : '';
 
 // ================= state (localStorage) =================
-const APP_VERSION = 'v0.3.8 (2026-12-29 23:20)';
+const APP_VERSION = 'v0.3.9 (2026-12-29 23:40)';
 const KEY = 'boote-drill-v1';
 const DEF = {
   items: [], days: {}, talk: {}, read: {}, reads: [], corr: [], scenes: [],
-  sheetUrls: { word: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vR0Gpgd7ZJH0Dggq9VeyC3oWg11hiYgGdyPTxqGvgQrdMGQbjn3WEpiAkekSTcS86Uuunkcp-jsxGke/pub?gid=0&single=true&output=csv', pv: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vR0Gpgd7ZJH0Dggq9VeyC3oWg11hiYgGdyPTxqGvgQrdMGQbjn3WEpiAkekSTcS86Uuunkcp-jsxGke/pub?gid=117506969&single=true&output=csv', phrase: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vR0Gpgd7ZJH0Dggq9VeyC3oWg11hiYgGdyPTxqGvgQrdMGQbjn3WEpiAkekSTcS86Uuunkcp-jsxGke/pub?gid=404259643&single=true&output=csv', read: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vR0Gpgd7ZJH0Dggq9VeyC3oWg11hiYgGdyPTxqGvgQrdMGQbjn3WEpiAkekSTcS86Uuunkcp-jsxGke/pub?gid=1706974&single=true&output=csv' }, lastSheetSync: 0,
+  sheetUrls: { word: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vR0Gpgd7ZJH0Dggq9VeyC3oWg11hiYgGdyPTxqGvgQrdMGQbjn3WEpiAkekSTcS86Uuunkcp-jsxGke/pub?gid=0&single=true&output=csv', pv: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vR0Gpgd7ZJH0Dggq9VeyC3oWg11hiYgGdyPTxqGvgQrdMGQbjn3WEpiAkekSTcS86Uuunkcp-jsxGke/pub?gid=117506969&single=true&output=csv', phrase: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vR0Gpgd7ZJH0Dggq9VeyC3oWg11hiYgGdyPTxqGvgQrdMGQbjn3WEpiAkekSTcS86Uuunkcp-jsxGke/pub?gid=404259643&single=true&output=csv', read: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vR0Gpgd7ZJH0Dggq9VeyC3oWg11hiYgGdyPTxqGvgQrdMGQbjn3WEpiAkekSTcS86Uuunkcp-jsxGke/pub?gid=1706974&single=true&output=csv', wanderide: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vR0Gpgd7ZJH0Dggq9VeyC3oWg11hiYgGdyPTxqGvgQrdMGQbjn3WEpiAkekSTcS86Uuunkcp-jsxGke/pub?gid=1118083759&single=true&output=csv' }, lastSheetSync: 0,
   n: 5, rateEn: 1, rateJa: 1.5, auto: true, ttsEngine: 'gemini', gvoice: 'Kore', voiceEn: '', voiceJa: '',
   seeded: false, updated: 0,
   apiKey: '', model: 'gemini-3.5-flash-lite', ttsModel: 'gemini-3.8-flash-tts', liteModel: 'gemini-3.5-flash-lite', explainDevice: true, wordOk: {}, missionN: 5,
@@ -590,9 +590,11 @@ function parseCSV(t) {
   if (f || row.length) { row.push(f); rows.push(row); }
   return rows;
 }
+// シート名 → 表現の種類（wanderide はフレーズとして扱う）
+const SHEET_TYPE = { word: 'word', pv: 'pv', phrase: 'phrase', read: 'read', wanderide: 'phrase' };
 async function syncSheets() {
   for (const k in DEF.sheetUrls) if (!S.sheetUrls[k]?.trim()) S.sheetUrls[k] = DEF.sheetUrls[k];
-  const types = ['word', 'pv', 'phrase', 'read'].filter(t => S.sheetUrls[t]?.trim());
+  const types = Object.keys(SHEET_TYPE).filter(t => S.sheetUrls[t]?.trim());
   if (!types.length) { toast('CSV URLを1つ以上設定してください'); return; }
   UI.syncing = true; render();
   const old = new Map(S.items.map(i => [`${i.type}|${i.en.toLowerCase()}`, i]));
@@ -607,19 +609,19 @@ async function syncSheets() {
       const cg = (c[2] || '').trim(); if (cg) lastG = cg;
       c[2] = cg || lastG || (c[3] || '').trim();
       if (i === 0 && (/^(英語|english|en|a|フレーズ|単語|英文|句動詞)$/i.test(a) || /日本語|japanese/i.test(c[1] || ''))) return;
-      const it = mkItem(t, a, (c[1] || '').trim(), (c[2] || '').trim(), (c[3] || '').trim(), (c[4] || '').trim(), (c[5] || '').trim(), (c[6] || '').trim());
-      const prev = old.get(`${t}|${a.toLowerCase()}`);
+      const ty = SHEET_TYPE[t]; const it = mkItem(ty, a, (c[1] || '').trim(), (c[2] || '').trim(), (c[3] || '').trim(), (c[4] || '').trim(), (c[5] || '').trim(), (c[6] || '').trim());
+      const prev = old.get(`${ty}|${a.toLowerCase()}`);
       if (prev) Object.assign(it, { id: prev.id, ok: prev.ok, ng: prev.ng, last: prev.last, created: prev.created });
-      out.push(it);
+      it.src = t; out.push(it);
     });
     return { t, out };
   }));
-  const okTypes = new Set(); const fresh = []; const errs = [];
-  res.forEach((r, i) => { if (r.status === 'fulfilled') { okTypes.add(r.value.t); fresh.push(...r.value.out); } else errs.push(types[i]); });
+  const okSrc = new Set(); const fresh = []; const errs = [];
+  res.forEach((r, i) => { if (r.status === 'fulfilled') { okSrc.add(r.value.t); fresh.push(...r.value.out); } else errs.push(types[i]); });
   const freshKeys = new Set(fresh.map(i => `${i.type}|${i.en.toLowerCase()}`));
-  S.items = [...S.items.filter(i => !okTypes.has(i.type) || (i.local && !freshKeys.has(`${i.type}|${i.en.toLowerCase()}`))), ...fresh];
+  S.items = [...S.items.filter(i => i.local ? !freshKeys.has(`${i.type}|${i.en.toLowerCase()}`) : !okSrc.has(i.src || i.type)), ...fresh];
   S.lastSheetSync = Date.now(); save(); UI.syncing = false; render();
-  toast(errs.length ? `同期完了（失敗: ${errs.join(', ')}）` : `同期完了：${fresh.length}件`);
+  toast(errs.length ? `同期完了（失敗: ${errs.join(', ')}）。失敗したシートは「ウェブに公開」されているか確認してください` : `同期完了：${fresh.length}件`);
 }
 
 // ================= UI state =================
@@ -1329,7 +1331,7 @@ function vSettings() {
   const vopt = (lang, cur) => `<option value="">自動</option>` + vs.filter(v => v.lang.startsWith(lang)).map(v => `<option ${v.name === cur ? 'selected' : ''}>${esc(v.name)}</option>`).join('');
   if (!UI.cache) { UI.cache = { tts: '…', q: '…' }; Promise.all([idb.count('tts').catch(() => '-'), idb.count('qpool').catch(() => '-')]).then(([a, b]) => { UI.cache = { tts: a, q: b }; if (UI.tab === 'rec') render(); }); }
   const gem = S.ttsEngine === 'gemini';
-  const urlN = ['word', 'pv', 'phrase', 'read'].filter(k => S.sheetUrls[k]).length;
+  const urlN = Object.keys(SHEET_TYPE).filter(k => S.sheetUrls[k]).length;
   const blk = (label, inner, last) => `<div style="padding:10px 0;${last ? '' : 'border-bottom:1px solid var(--line)'}"><div style="margin-bottom:6px">${label}</div>${inner}</div>`;
   return `<div class="card" style="padding:12px 14px"><button class="btn pri full" data-act="sync" ${UI.syncing ? 'disabled' : ''}>${UI.syncing ? '<span class="spin"></span> 同期中…' : 'スプシから同期する'}</button>
 <div class="xs mut" style="margin-top:6px;text-align:center">最終同期：${S.lastSheetSync ? new Date(S.lastSheetSync).toLocaleString('ja-JP') : 'なし'}</div></div>
@@ -1353,7 +1355,7 @@ ${sec('api', 'Gemini API', S.apiKey ? 'キー設定済み' : '<span style="color
 <div class="xs mut" style="margin-top:6px">キーは Google AI Studio で発行できます。</div>`)}
 ${sec('sheet', 'スプレッドシートURL', `${urlN}シート設定済み`, `
 <div class="xs mut">「ファイル」→「共有」→「ウェブに公開」でCSVとして公開したURL。空欄にすると初期設定のURLに戻ります。</div>
-${[['word', '単語'], ['pv', '句動詞'], ['phrase', 'フレーズ'], ['read', '読解']].map(([k, v]) => `<label class="f">${v}（${k}）</label><input type="url" data-in="url_${k}" value="${esc(S.sheetUrls[k])}" placeholder="https://docs.google.com/.../pub?output=csv">`).join('')}`)}
+${[['word', '単語'], ['pv', '句動詞'], ['phrase', 'フレーズ'], ['read', '読解'], ['wanderide', 'WANDERIDE（フレーズ）']].map(([k, v]) => `<label class="f">${v}（${k}）</label><input type="url" data-in="url_${k}" value="${esc(S.sheetUrls[k])}" placeholder="https://docs.google.com/.../pub?output=csv">`).join('')}`)}
 ${sec('cache', 'キャッシュ', `音声 ${UI.cache.tts}件`, `
 <div class="setrow"><div>音声キャッシュ <b>${UI.cache.tts}</b> 件</div><button class="btn sm" data-act="clr" data-arg="tts">クリア</button></div>
 <div class="setrow"><div>問題プール・下線 <b>${UI.cache.q}</b> 件</div><button class="btn sm" data-act="clr" data-arg="qpool">クリア</button></div>`)}
@@ -1467,7 +1469,7 @@ const IN = {
   ttsModel: v => { S.ttsModel = v.trim() || DEF.ttsModel; save(); },
   liteModel: v => { S.liteModel = v.trim() || DEF.liteModel; save(); },
 };
-['word', 'pv', 'phrase', 'read'].forEach(k => IN['url_' + k] = v => { S.sheetUrls[k] = v.trim(); save(); });
+['word', 'pv', 'phrase', 'read', 'wanderide'].forEach(k => IN['url_' + k] = v => { S.sheetUrls[k] = v.trim(); save(); });
 const CH = {
   auto: el => { S.auto = el.checked; save(); },
   imgfile: el => { const f = el.files && el.files[0]; el.value = ''; if (f) readImage(f); },
