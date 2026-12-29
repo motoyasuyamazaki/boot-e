@@ -216,7 +216,7 @@ const ICON = {
 const sayBtn = (text, lang = 'en') => text ? `<button class="say" data-act="say" data-say="${esc(text)}" data-lang="${lang}" aria-label="再生">${ICON.say}</button>` : '';
 
 // ================= state (localStorage) =================
-const APP_VERSION = 'v0.3.7 (2026-12-29 23:10)';
+const APP_VERSION = 'v0.3.8 (2026-12-29 23:20)';
 const KEY = 'boote-drill-v1';
 const DEF = {
   items: [], days: {}, talk: {}, read: {}, reads: [], corr: [], scenes: [],
@@ -266,10 +266,26 @@ const PRESET_SCENES = [
   {"id": "p-safety-trouble", "cat": "ライド中の注意", "title": "ライド中のトラブルに対応する", "me": "レンタサイクル店のスタッフ", "partner": "パンクや道に迷って電話してきた観光客", "goal": "落ち着かせながら状況と現在地を聞き取り、近くのお店で電話を借りる方法など対処法を伝える"},
 ];
 // 観光・レンタサイクルの業務シチュエーションを一度だけ追加する（削除したものは戻さない）
-if ((S.presetScenes || 0) < 1) {
-  const have = new Set(S.scenes.map(x => x.id));
-  PRESET_SCENES.forEach(x => { if (!have.has(x.id)) S.scenes.push({ ...x }); });
-  S.presetScenes = 1; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { }
+const PRESET_SCENES_2 = [
+  {"id": "w-inquiry", "cat": "WANDERIDE：問い合わせ〜予約確定", "title": "初めての問い合わせに答える", "me": "WANDERIDEのフロント（ランドオペレーター）", "partner": "九州を自転車で旅したい海外のお客さん", "goal": "旅の日程・人数・体力・行きたい場所（阿蘇、九重、温泉、町並みなど）を聞き取り、合いそうなプランを提案する"},
+  {"id": "w-route", "cat": "WANDERIDE：問い合わせ〜予約確定", "title": "ルートと日程を提案する", "me": "WANDERIDEのフロント（ランドオペレーター）", "partner": "日数は決まっているがルートに迷っているお客さん", "goal": "日数に合わせたルート（1日の距離・登り・見どころ・泊まる町の例）を説明し、希望を聞いて調整する"},
+  {"id": "w-quote", "cat": "WANDERIDE：問い合わせ〜予約確定", "title": "見積もりと料金を説明する", "me": "WANDERIDEのフロント（ランドオペレーター）", "partner": "見積もりを受け取ったお客さん", "goal": "見積もりの内訳、支払い方法、キャンセルの決まりを説明し、質問に答える"},
+  {"id": "w-confirm", "cat": "WANDERIDE：問い合わせ〜予約確定", "title": "予約内容を確認して確定する", "me": "WANDERIDEのフロント（ランドオペレーター）", "partner": "予約を決めたお客さん", "goal": "日程・人数・自転車のサイズ・受け取りと返却の場所を復唱して確認し、支払いリンクを送って予約が確定するまでの流れを伝える"},
+  {"id": "w-change", "cat": "WANDERIDE：問い合わせ〜予約確定", "title": "変更・キャンセルの相談に対応する", "me": "WANDERIDEのフロント（ランドオペレーター）", "partner": "日程を変えたい、またはキャンセルを考えているお客さん", "goal": "事情と希望を聞き取り、決まりに沿って取れる選択肢を示して合意する"},
+  {"id": "w-pickup", "cat": "WANDERIDE：受け取り・旅行中", "title": "受け取り当日のフロント対応", "me": "WANDERIDEのフロント（ランドオペレーター）", "partner": "予約済みで自転車を受け取りに来たお客さん", "goal": "本人と予約内容の確認、サドルの高さ合わせ、装備（ヘルメット・ライト・鍵）、返却方法と緊急連絡先を説明する"},
+  {"id": "w-ontrip", "cat": "WANDERIDE：受け取り・旅行中", "title": "旅行中の問い合わせに対応する", "me": "WANDERIDEのフロント（ランドオペレーター）", "partner": "旅の途中で連絡してきたお客さん", "goal": "天気の急変、体調、ルート変更、宿の相談などを聞き取り、安全を優先して案内する"},
+];
+// 業務シチュエーションの初期登録（版ごとに一度だけ追加。削除したものは戻さない）。カテゴリの説明は既存のものにも反映する
+{
+  const sets = [PRESET_SCENES, PRESET_SCENES_2]; const v = S.presetScenes || 0; let ch = false;
+  const byId = new Map(S.scenes.map(x => [x.id, x]));
+  sets.forEach((set, i) => set.forEach(x => {
+    const cur = byId.get(x.id);
+    if (cur) { if (!cur.cat && x.cat) { cur.cat = x.cat; ch = true; } }
+    else if (v < i + 1) { S.scenes.push({ ...x }); ch = true; }
+  }));
+  if (v < sets.length) { S.presetScenes = sets.length; ch = true; }
+  if (ch) try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { }
 }
 if (!S.seeded) { S.items = SEED.map(a => mkItem(...a)); S.seeded = true; save(); }
 const bump = (obj, k = today()) => { S[obj][k] = (S[obj][k] || 0) + 1; };
@@ -1102,13 +1118,18 @@ JSON: {"scenes":[{"title":"短いタイトル","me":"自分の立場","partner":
   } catch (e) { aiErr(e); }
   TK.busy = false; render();
 }
+function sortedScenes() {
+  const order = [...new Set([...PRESET_SCENES_2, ...PRESET_SCENES].map(x => x.cat))];
+  const rank = x => { const k = order.indexOf(x.cat); return k < 0 ? order.length : k; };
+  return S.scenes.map((x, i) => [x, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(x => x[0]);
+}
 function vTalk() {
   if (TK.view === 'chat') return vChat();
   if (TK.view === 'fb') return vTalkFb();
   const opt = (k, arr) => `<div class="seg">${arr.map(v => `<button class="${TK[k] === v ? 'on' : ''}" data-act="tkopt" data-arg="${k}:${esc(v)}">${esc(v)}</button>`).join('')}</div>`;
   return `<h2>トーク</h2>${opt('mode', ['scene', 'free']).replace('>scene<', '>業務ロールプレイ<').replace('>free<', '>フリートーク<')}
 ${TK.mode === 'scene' ? `<h3>業務シチュエーション</h3>
-${S.scenes.length ? `<div class="list">${S.scenes.map((s, i, a) => `${(s.cat || 'そのほか') !== ((a[i - 1] || {}).cat || (i ? 'そのほか' : '')) ? `<div class="xs" style="color:var(--ac);font-weight:700;padding:12px 0 2px">${esc(s.cat || 'そのほか')}</div>` : ''}<div class="it"><input type="radio" name="sc" data-ch="tkscene" value="${s.id}" ${TK.sceneId === s.id ? 'checked' : ''} style="width:20px;height:20px;accent-color:var(--ac)">
+${S.scenes.length ? `<div class="list">${sortedScenes().map((s, i, a) => `${(s.cat || 'そのほか') !== ((a[i - 1] || {}).cat || (i ? 'そのほか' : '')) ? `<div class="xs" style="color:var(--ac);font-weight:700;padding:12px 0 2px">${esc(s.cat || 'そのほか')}</div>` : ''}<div class="it"><input type="radio" name="sc" data-ch="tkscene" value="${s.id}" ${TK.sceneId === s.id ? 'checked' : ''} style="width:20px;height:20px;accent-color:var(--ac)">
 <div class="t" data-act="tkpick" data-arg="${s.id}"><div class="e">${esc(s.title)}</div><div class="j">自分: ${esc(s.me)} ／ 相手: ${esc(s.partner)}<br>${esc(s.goal)}</div></div><button class="mini" style="color:var(--ng)" data-act="tkdel" data-arg="${s.id}">削除</button></div>`).join('')}</div>` : '<div class="empty sm">まだ登録がありません</div>'}
 <details><summary>手動で登録する</summary>
 <label class="f">タイトル</label><input type="text" id="sc_t" placeholder="例：海外取引先との納期交渉">
