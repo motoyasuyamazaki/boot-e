@@ -180,6 +180,7 @@ details.sec .sb{padding:0 16px 12px;border-top:1px solid var(--line)}
 .hintbox{background:var(--acs);border-radius:14px;padding:10px 12px;margin-top:10px}
 .hint{background:var(--bg);border-radius:10px;padding:8px 10px;margin:6px 0}
 .hintlist{margin-top:10px}.hintlist .hl{background:var(--acs);border-radius:10px;padding:6px 10px;margin:6px 0}
+.miss{color:var(--ac);text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:4px;font-weight:700}
 .grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .stat .v small{font-size:13px;margin-left:2px;font-weight:500}
 details{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 14px;margin:10px 0}
@@ -224,7 +225,7 @@ const ICON = {
 const sayBtn = (text, lang = 'en', style = '') => text ? `<button class="say" data-act="say" data-say="${esc(text)}" data-lang="${lang}"${style ? ` data-style="${style}"` : ''} aria-label="再生">${ICON.say}</button>` : '';
 
 // ================= state (localStorage) =================
-const APP_VERSION = 'v0.4.8 (2026-12-30 10:30)';
+const APP_VERSION = 'v0.5.0 (2026-12-31 10:30)';
 const KEY = 'boote-drill-v1';
 const DEF = {
   items: [], days: {}, talk: {}, read: {}, reads: [], corr: [], scenes: [],
@@ -411,6 +412,9 @@ function cleanPcm(bytes, rate) {
   const th = Math.max(150, peak * 0.06);
   let st = 0; while (st < n && rms(st) < th) st += win;
   let en = n - win; while (en > st && rms(en) < th) en -= win;
+  // 末尾の「サー」「シュー」という息・雑音（ゼロ交差が多く音量が小さい部分）が0.2秒以上続いていれば削る
+  const zcr = i0 => { let z = 0, c = 0; for (let i = i0 + 1; i < Math.min(n, i0 + win); i++) { if ((src[i] >= 0) !== (src[i - 1] >= 0)) z++; c++; } return c ? z / c : 0; };
+  { let e2 = en; while (e2 > st && rms(e2) < peak * 0.2 && zcr(e2) > 0.45) e2 -= win; if ((en - e2) / rate >= 0.2) en = e2; }
   // 末尾の「話し終わったあとの短い雑音」を落とす：0.12秒以上の無音のあとに続く0.5秒未満の音は捨てる（2回まで）
   for (let k = 0; k < 2; k++) {
     let a = en; while (a > st && rms(a) >= th) a -= win;          // 最後の音のかたまりの始まり
@@ -420,7 +424,7 @@ function cleanPcm(bytes, rate) {
   }
   st = Math.max(0, st - Math.round(rate * 0.06)); en = Math.min(n, en + win + Math.round(rate * 0.12));
   const body = src.subarray(st, en);
-  const fi = Math.min(body.length, Math.round(rate * 0.01)), fo = Math.min(body.length, Math.round(rate * 0.06));
+  const fi = Math.min(body.length, Math.round(rate * 0.01)), fo = Math.min(body.length, Math.round(rate * 0.12));
   const tail = Math.round(rate * 0.15);
   const out = new Int16Array(body.length + tail);
   for (let i = 0; i < body.length; i++) {
@@ -443,14 +447,14 @@ let ttsSys = true; // システム指示を受け付けないモデルなら、�
 let ttsWarned = false;
 function geminiWav(text, style = '') {
   const lang = /[\u3040-\u30ff\u4e00-\u9faf]/.test(text) ? 'ja' : 'en';
-  const k = `s5|${S.ttsModel}|${S.gvoice}|${style === 'talk' ? 't|' : ''}${text}`;
+  const k = `s6|${S.ttsModel}|${S.gvoice}|${style === 'talk' ? 't|' : ''}${text}`;
   if (ttsMem.has(k)) return ttsMem.get(k);
   const p = (async () => {
     const c = await idb.get('tts', k).catch(() => null);
     if (c) return c;
     const req = sys => fetch(`${API}/${encodeURIComponent(S.ttsModel)}:generateContent`, {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': S.apiKey },
-      body: JSON.stringify({ ...(sys ? { systemInstruction: { parts: [{ text: TTS_STYLE[style === 'talk' && lang === 'en' ? 'talk' : lang] }] } } : {}), contents: [{ parts: [{ text }] }], generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: S.gvoice } } } } }),
+      body: JSON.stringify({ ...(sys ? { systemInstruction: { parts: [{ text: TTS_STYLE[style === 'talk' && lang === 'en' ? 'talk' : lang] }] } } : {}), contents: [{ parts: [{ text: /[.!?。！？]$/.test(text.trim()) ? text : text.trim() + (lang === 'ja' ? '。' : '.') }] }], generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: S.gvoice } } } } }),
     });
     let r = await req(ttsSys);
     if (!r.ok && (r.status === 429 || r.status >= 500)) { await new Promise(z => setTimeout(z, 1500)); r = await req(ttsSys); } // 混雑時は1回だけ再送
@@ -513,10 +517,17 @@ function playBlob(blob, rate, my) {
   });
 }
 async function speakOne(it, my) {
-  const rate = it.lang === 'ja' ? S.rateJa : S.rateEn;
-  if (useGemini() && !(it.explain && S.explainDevice)) {
-    try { const b = await geminiWav(it.text, it.style); if (my !== P.token) return; await waitUnpaused(my); return await playBlob(b, rate, my); }
-    catch (e) { console.warn('Gemini TTS fallback', e); if (!ttsWarned) { ttsWarned = true; toast('Geminiの音声を作れなかったため端末の声で再生します：' + String(e.message).slice(0, 80)); } if (my !== P.token) return; const pl = $('#plabel'); if (pl && !pl.textContent.includes('端末の声')) pl.textContent += '（端末の声）'; }
+  const rate = it.rate || (it.lang === 'ja' ? S.rateJa : S.rateEn);
+  if (useGemini() && !it.device && !(it.explain && S.explainDevice)) {
+    try {
+      const job = geminiWav(it.text, it.style);
+      // 待ち時間の上限を超えたら端末の声で先に進む（音声は裏で作り続け、次回からはGeminiの声）
+      const b = it.maxWait ? await Promise.race([job, new Promise((_, rej) => setTimeout(() => rej(new Error('TIMEOUT')), it.maxWait))]) : await job;
+      if (my !== P.token) return; await waitUnpaused(my); return await playBlob(b, rate, my);
+    } catch (e) {
+      if (my !== P.token) return;
+      if (e.message !== 'TIMEOUT') { console.warn('Gemini TTS fallback', e); if (!ttsWarned) { ttsWarned = true; toast('Geminiの音声を作れなかったため端末の声で再生します：' + String(e.message).slice(0, 80)); } const pl = $('#plabel'); if (pl && !pl.textContent.includes('端末の声')) pl.textContent += '（端末の声）'; }
+    }
   }
   await waitUnpaused(my);
   await synthSpeak(it.text, it.lang, rate, my);
@@ -536,7 +547,7 @@ async function playSeq(items, o = {}) {
   mic.stop(); stopAudio();
   const my = P.token; P.paused = false;
   showBar(o.label || '再生中');
-  if (useGemini()) items.forEach(it => it.text && !(it.explain && S.explainDevice) && geminiWav(it.text, it.style).catch(() => { }));
+  if (useGemini()) items.forEach(it => it.text && !it.device && !(it.explain && S.explainDevice) && geminiWav(it.text, it.style).catch(() => { }));
   for (let i = 0; i < items.length; i++) {
     if (my !== P.token) return false;
     const it = items[i]; o.onStep?.(i);
@@ -618,6 +629,7 @@ function pickAlt(res, pref) {
 }
 function updMicUI() {
   $$('[data-mic]').forEach(b => b.classList.toggle('on', mic.on && mic.targetId === b.dataset.mic));
+  const sb = $('#shbanner'); if (sb) sb.className = 'micb' + (mic.on && mic.targetId === 'shans' ? ' on' : '');
   const bn = $('#micbanner'); if (!bn) return;
   if (!SRC) { bn.className = 'micb'; bn.innerHTML = '<span class="d"></span>この端末は音声認識に未対応です。キーボードで入力してください'; return; }
   if (mic.on && mic.targetId === 'ans') {
@@ -791,12 +803,14 @@ function startSet(only = null) {
   list.slice(1).forEach(it => { if (!isInstant(it)) idb.get('qpool', it.id).then(p => { if (!p || !p.list.length) refill(it); }).catch(() => { }); });
   openQuestion(list[0], 'auto');
 }
+// 問題を出した時点で、答え合わせで流す英語（指定表現・模範解答）の音声を裏で作っておく
+function prefetchQ(q) { if (!q || !useGemini()) return; [q.target, q.model].forEach(t => t && geminiWav(t).catch(() => { })); }
 function openQuestion(it, mode) {
   stopAudio();
   PR.item = it; PR.q = null; PR.res = null; PR.draft = ''; PR.first = mode === 'auto'; PR.hint = 0; PR.view = 'q'; PR.busy = false;
   render();
   mic.start('ans');
-  const done = q => { PR.q = q; if (PR.view === 'q' && PR.item === it) { render(); } };
+  const done = q => { PR.q = q; prefetchQ(q); if (PR.view === 'q' && PR.item === it) { render(); } };
   if (mode === 'auto' && isInstant(it)) { done(sheetQ(it)); applyMark(it); return; }
   getQuestion(it, mode).then(done).catch(e => { aiErr(e); done({ itemId: it.id, ja: it.ja, mark: '', model: it.en, target: noTarget(it) ? '' : (it.targetEn || it.en), src: 'plain' }); });
 }
@@ -888,6 +902,7 @@ async function doCheck(pass) {
   if (PR.set) PR.set.scores[PR.set.idx] = res.score;
   save();
   PR.res = res; PR.busy = false; PR.view = 'result'; render(); window.scrollTo(0, 0);
+  { const nx = PR.set?.list[PR.set.idx + 1]; if (nx && isInstant(nx)) prefetchQ(sheetQ(nx)); }
   if (S.auto) playResult();
 }
 const STEP6 = ['スコア', '指定表現', '模範解答①', '解説', '表現×2', '模範解答②'];
@@ -905,41 +920,41 @@ function setStep(k) { $$('.steps .st').forEach((el, i) => el.className = 'st' + 
 function playResult() {
   const r = PR.res, q = PR.q; if (!r) return;
   if (r.score >= 100) {
-    playSeq([{ text: '100点！完璧です。', lang: 'ja', label: 'スコア' }, { text: r.model, lang: 'en', label: '模範解答' }], { label: '自動再生', onStep: setStep });
+    playSeq([{ text: '100点！完璧です。', lang: 'ja', label: 'スコア', device: true }, { text: r.model, lang: 'en', maxWait: 1500, label: '模範解答' }], { label: '自動再生', onStep: setStep });
     return;
   }
   const ex = explainText(r);
   if (sameTM(q, r)) {
     const w = [
-      { text: `${r.score}点。`, lang: 'ja', label: '① スコア', s: 0 },
-      { text: r.model, lang: 'en', label: '② 正解', s: 1 },
+      { text: `${r.score}点。`, lang: 'ja', label: '① スコア', s: 0, device: true },
+      { text: r.model, lang: 'en', maxWait: 1500, label: '② 正解', s: 1 },
       { wait: 3000, s: 2 },
-      { text: r.model, lang: 'en', label: '③ 正解（1回目）', s: 2 },
+      { text: r.model, lang: 'en', maxWait: 1500, label: '③ 正解（1回目）', s: 2 },
       { wait: 3000, s: 2 },
-      { text: r.model, lang: 'en', label: '③ 正解（2回目）', s: 2 },
+      { text: r.model, lang: 'en', maxWait: 1500, label: '③ 正解（2回目）', s: 2 },
     ];
     playSeq(w, { label: '自動再生', onStep: i => setStep(i >= w.length ? 3 : w[i].s) });
     return;
   }
   if (!q.target) {
     const it4 = [
-      { text: `${r.score}点。`, lang: 'ja', label: '① スコア', s: 0 },
-      { text: r.model, lang: 'en', label: '② 模範解答（1回目）', s: 1 },
+      { text: `${r.score}点。`, lang: 'ja', label: '① スコア', s: 0, device: true },
+      { text: r.model, lang: 'en', maxWait: 1500, label: '② 模範解答（1回目）', s: 1 },
       { text: ex, lang: 'ja', label: '③ 解説', s: 2, explain: true },
-      { text: r.model, lang: 'en', label: '④ 模範解答（仕上げ）', s: 3 },
+      { text: r.model, lang: 'en', maxWait: 1500, label: '④ 模範解答（仕上げ）', s: 3 },
     ];
     playSeq(it4, { label: '自動再生', onStep: i => setStep(i >= it4.length ? 4 : it4[i].s) });
     return;
   }
   const items = [
-    { text: `${r.score}点。`, lang: 'ja', label: '① スコア', s: 0 },
-    { text: q.target, lang: 'en', label: '② 指定表現', s: 1 },
-    { text: r.model, lang: 'en', label: '③ 模範解答（1回目）', s: 2 },
+    { text: `${r.score}点。`, lang: 'ja', label: '① スコア', s: 0, device: true },
+    { text: q.target, lang: 'en', maxWait: 1500, label: '② 指定表現', s: 1 },
+    { text: r.model, lang: 'en', maxWait: 1500, label: '③ 模範解答（1回目）', s: 2 },
     { text: ex, lang: 'ja', label: '④ 解説', s: 3, explain: true },
-    { text: q.target, lang: 'en', label: '⑤ 指定表現（1回目）', s: 4 },
+    { text: q.target, lang: 'en', maxWait: 1500, label: '⑤ 指定表現（1回目）', s: 4 },
     { wait: 3000, s: 4 },
-    { text: q.target, lang: 'en', label: '⑤ 指定表現（2回目）', s: 4 },
-    { text: r.model, lang: 'en', label: '⑥ 模範解答（仕上げ）', s: 5 },
+    { text: q.target, lang: 'en', maxWait: 1500, label: '⑤ 指定表現（2回目）', s: 4 },
+    { text: r.model, lang: 'en', maxWait: 1500, label: '⑥ 模範解答（仕上げ）', s: 5 },
   ];
   playSeq(items, { label: '自動再生', onStep: i => setStep(i >= items.length ? 6 : items[i].s) });
 }
@@ -969,9 +984,83 @@ function altQ(mode) {
   const it = S.items.find(i => i.id === PR.q?.itemId) || PR.item; if (!it) return;
   const prev = PR.q;
   stopAudio(); PR.view = 'q'; PR.res = null; PR.draft = ''; PR.first = false; PR.hint = 0; PR.q = null; PR.item = it; render(); mic.start('ans');
-  getQuestion(it, mode, prev ? [prev.ja] : []).then(q => { PR.q = q; if (PR.view === 'q') render(); }).catch(e => { aiErr(e); PR.q = prev; render(); });
+  getQuestion(it, mode, prev ? [prev.ja] : []).then(q => { PR.q = q; prefetchQ(q); if (PR.view === 'q') render(); }).catch(e => { aiErr(e); PR.q = prev; render(); });
+}
+// ================= シャドーイング =================
+const SH = { view: 'setup', genre: '', mode: 'repeat', text: true, speed: 1, count: 10, list: [], idx: 0, res: null, draft: '', reveal: false };
+const isSentenceItem = i => i.type !== 'read' && i.type !== 'word' && (i.en || '').trim().split(/\s+/).length >= 3;
+function shGenres() { return [...new Set(S.items.filter(isSentenceItem).map(i => i.genre).filter(Boolean))]; }
+function shStart() {
+  const pool = S.items.filter(i => isSentenceItem(i) && (!SH.genre || i.genre === SH.genre));
+  if (!pool.length) { toast('シャドーイングできる英文がありません'); return; }
+  const list = pool.slice().sort(() => Math.random() - .5).slice(0, SH.count || pool.length);
+  Object.assign(SH, { view: 'run', list, idx: 0, res: null, draft: '', reveal: false });
+  if (useGemini()) list.slice(0, 3).forEach(i => geminiWav(i.en).catch(() => { }));
+  render(); window.scrollTo(0, 0); shPlay();
+}
+function shItem() { return SH.list[SH.idx]; }
+async function shPlay() {
+  const it = shItem(); if (!it) return;
+  SH.res = null; SH.draft = ''; render();
+  const nx = SH.list[SH.idx + 1]; if (nx && useGemini()) geminiWav(nx.en).catch(() => { });
+  const one = { text: it.en, lang: 'en', rate: SH.speed, label: 'お手本' };
+  if (SH.mode === 'shadow') {
+    const ok = await playSeq([{ ...one, label: '1回目：聞きながら一緒に' }, { wait: 1200 }, { ...one, label: '2回目：かぶせて言う' }], { label: 'シャドーイング' });
+    if (ok && SH.view === 'run' && shItem() === it) { const tk = P.token; await new Promise(r => setTimeout(r, 1500)); if (SH.view === 'run' && shItem() === it && P.token === tk) shNext(); }
+  } else {
+    const ok = await playSeq([one], { label: 'お手本' });
+    if (ok && SH.view === 'run' && shItem() === it) mic.start('shans');
+  }
+}
+// 単語ごとに一致を見る（認識の小さな聞き違いは一致とみなす）
+function shCompare(model, said) {
+  const toks = t => String(t).toLowerCase().replace(/[’']/g, "'").replace(/[^a-z0-9' ]+/g, ' ').split(/\s+/).filter(Boolean);
+  const m = String(model).split(/\s+/).filter(Boolean), mt = m.map(w => toks(w).join('')), st = toks(said);
+  const eq = (a, b) => a === b || (a.length >= 4 && soundsLike(a, b));
+  const L = Array.from({ length: mt.length + 1 }, () => new Array(st.length + 1).fill(0));
+  for (let i = mt.length - 1; i >= 0; i--) for (let j = st.length - 1; j >= 0; j--) L[i][j] = eq(mt[i], st[j]) ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const hit = new Array(m.length).fill(false); let i = 0, j = 0;
+  while (i < mt.length && j < st.length) { if (eq(mt[i], st[j])) { hit[i] = true; i++; j++; } else if (L[i + 1][j] >= L[i][j + 1]) i++; else j++; }
+  const n = mt.filter(Boolean).length || 1;
+  return { words: m, hit, score: Math.round(hit.filter((h, k) => h && mt[k]).length / n * 100) };
+}
+function shJudge() {
+  mic.stop(); const it = shItem(); if (!it) return;
+  SH.res = shCompare(it.en, SH.draft || '');
+  if (SH.res.score >= 80) { it.ok++; } it.last = Date.now(); bump('days'); save();
+  render();
+}
+function shNext() { mic.stop(); stopAudio(); if (SH.idx + 1 >= SH.list.length) { SH.view = 'done'; render(); return; } SH.idx++; SH.reveal = false; shPlay(); }
+function shPrev() { if (SH.idx === 0) return; mic.stop(); stopAudio(); SH.idx--; SH.reveal = false; shPlay(); }
+function vShadow() {
+  if (SH.view === 'done') return `<button class="backbtn" data-act="shexit">‹ 練習のホーム</button><div class="hero"><div><div class="k">シャドーイング完了</div><div class="n">${SH.list.length}<small>文</small></div></div></div>
+<div class="btmbar"><button class="btn sub" style="min-width:104px" data-act="shexit">ホーム</button><button class="btn pri go" data-act="shstart">もう一度</button></div>`;
+  if (SH.view === 'run') {
+    const it = shItem(), r = SH.res; const showEn = SH.text || SH.reveal || r;
+    return `<button class="backbtn" data-act="shexit">‹ 終了</button>
+<div class="qhead"><span>${SH.idx + 1} / ${SH.list.length}</span><span class="tag">${esc(it.genre || 'シャドーイング')}</span></div>
+<div class="qcard"><div class="en" style="font-size:20px;line-height:1.6">${showEn ? (r ? r.words.map((w, k) => r.hit[k] ? esc(w) : `<span class="miss">${esc(w)}</span>`).join(' ') : esc(it.en)) : '<span class="mut">（英文は隠しています）</span> <button class="mini" data-act="shreveal">表示</button>'}</div>
+<div class="sm mut" style="margin-top:6px">${esc(it.ja)}</div></div>
+<div class="row" style="gap:8px"><button class="btn sm" data-act="shplay">▶ もう一度聞く</button><span class="xs mut">${SH.speed}x・${SH.mode === 'shadow' ? '一緒に言う' : '聞いて繰り返す'}</span></div>
+${SH.mode === 'repeat' ? `<div class="micb" id="shbanner" style="margin-top:10px">${mic.on && mic.targetId === 'shans' ? '<span class="d"></span>お手本のとおりに言ってください' : '<span class="d"></span>お手本を聞いたら、マイクで言ってみよう'}</div>
+<div class="ansrow"><textarea id="shans" data-in="shdraft" rows="2" placeholder="聞き取った内容がここに出ます">${esc(SH.draft)}</textarea><div class="mcol"><button class="micbtn" data-mic="shans" data-act="mic" data-arg="shans">${ICON.mic}</button><button class="undobtn" data-act="undo" data-arg="shans">↶<small>取消</small></button></div></div>
+${r ? `<div class="card" style="padding:10px 14px"><div class="score"><span class="s ${r.score >= 80 ? 'ok' : 'ng'}" style="font-size:34px">${r.score}<small>%</small></span><span class="sm mut">${r.score >= 95 ? 'ばっちり！' : r.score >= 80 ? 'いい感じ！' : r.score >= 50 ? 'あと少し' : 'もう一度聞いてみよう'}</span></div>${r.hit.includes(false) ? '<div class="xs mut">色の付いた語が聞き取れませんでした。もう一度聞いて、その部分を意識して言ってみよう。</div>' : ''}</div>` : ''}
+<div class="btmbar"><button class="btn sub" style="min-width:104px" data-act="shprev" ${SH.idx ? '' : 'disabled'}>前へ</button>${r ? '<button class="btn pri go" data-act="shnext">次へ</button>' : '<button class="btn pri go" data-act="shjudge">判定する</button>'}</div>`
+      : `<div class="btmbar"><button class="btn sub" style="min-width:104px" data-act="shprev" ${SH.idx ? '' : 'disabled'}>前へ</button><button class="btn pri go" data-act="shnext">次へ</button></div><div class="xs mut" style="margin-top:6px">2回流れたあと、自動で次の文に進みます。</div>`}`;
+  }
+  const gs = shGenres(); if (SH.genre === '' && gs.includes('WANDERIDE') && !SH.touched) SH.genre = 'WANDERIDE';
+  const cnt = S.items.filter(i => isSentenceItem(i) && (!SH.genre || i.genre === SH.genre)).length;
+  const seg = (k, arr) => `<div class="seg">${arr.map(([v, l]) => `<button class="${SH[k] === v ? 'on' : ''}" data-act="shopt" data-arg="${k}:${v}">${l}</button>`).join('')}</div>`;
+  return `<button class="backbtn" data-act="shexit">‹ 練習のホーム</button><h2>シャドーイング</h2>
+<label class="f">英文の種類（ジャンル）</label><div class="chips"><button class="chip ${!SH.genre ? 'on' : ''}" data-act="shgenre" data-arg="">すべて</button>${gs.map(g => `<button class="chip ${SH.genre === g ? 'on' : ''}" data-act="shgenre" data-arg="${esc(g)}">${esc(g)}</button>`).join('')}</div>
+<label class="f">やり方</label>${seg('mode', [['repeat', '聞いて繰り返す'], ['shadow', '一緒に言う']])}<div class="xs mut" style="margin-top:4px">${SH.mode === 'repeat' ? 'お手本のあとにマイクで言い、聞き取れた語の割合を判定します' : 'お手本を2回流すので、聞きながらかぶせて言います（判定なし・自動で次へ）'}</div>
+<label class="f">お手本の速さ</label>${seg('speed', [[0.8, '0.8x'], [1, '1.0x'], [1.2, '1.2x']])}
+<label class="f">文の数</label>${seg('count', [[5, '5文'], [10, '10文'], [0, `全部（${cnt}）`]])}
+<div class="setrow" style="margin-top:8px"><div>英文を表示する<div class="xs mut">オフにすると耳だけで練習します（判定後に表示）</div></div><label class="tgl"><input type="checkbox" data-ch="shtext" ${SH.text ? 'checked' : ''}><span></span></label></div>
+<div class="startbar"><div class="sb-t">${esc(SH.genre || 'すべて')}・${cnt}文から</div><button class="btn pri" data-act="shstart" ${cnt ? '' : 'disabled'}>はじめる</button></div>`;
 }
 function vPractice() {
+  if (PR.view === 'shadow') return vShadow();
   if (PR.view === 'q') return vQuestion();
   if (PR.view === 'result') return vResult();
   if (PR.view === 'summary') return vSummary();
@@ -983,6 +1072,7 @@ function vPractice() {
   return `<section class="hero"><div><div class="k">連続記録</div><div class="n">${st}<small>日</small></div><div class="k" style="margin-top:4px">${st ? '今日も続けよう' : '今日から始めよう'}</div></div>
 <div class="dots">${days.map(d => `<div><i class="${actOn(dkey(d)) ? 'on' : ''} ${dkey(d) === today() ? 'td' : ''}"></i>${W[d.getDay()]}</div>`).join('')}</div></section>
 ${missionCard()}
+<div class="mission"><div style="flex:1"><div class="xs mut">耳と口のトレーニング</div><div style="font-weight:700">🎧 シャドーイング</div><div class="xs mut">業務英語のお手本を聞いて、まねして言う</div></div><button class="btn sm" data-act="shopen">はじめる</button></div>
 <h3>ジャンル</h3><div class="chips">${genres.map(g => `<button class="chip ${g === PR.genre ? 'on' : ''}" data-act="pgenre" data-arg="${esc(g)}">${esc(g)}</button>`).join('')}</div>
 <div class="startwrap"><button class="startbtn" data-act="start">はじめる</button><div class="mut sm">1セット ${S.n} 問 ・ 対象 ${cnt} 表現</div></div>
 ${!S.apiKey ? '<div class="note">Gemini APIキー未設定のため、スプシの完成文のみ出題・簡易採点になります。「記録・設定」から設定するとAI出題・AI採点・高品質音声が使えます。</div>' : ''}
@@ -1511,6 +1601,16 @@ const A = {
   pgenre: g => { PR.genre = g; render(); },
   start: () => startSet(),
   startword: () => startSet('word'),
+  shopen: () => { stopAudio(); PR.view = 'shadow'; SH.view = 'setup'; render(); window.scrollTo(0, 0); },
+  shexit: () => { mic.stop(); stopAudio(); PR.view = 'home'; SH.view = 'setup'; render(); window.scrollTo(0, 0); },
+  shgenre: g => { SH.genre = g; SH.touched = true; render(); },
+  shopt: a => { const [k, v] = a.split(':'); SH[k] = k === 'mode' ? v : +v; render(); },
+  shstart: () => shStart(),
+  shplay: () => { mic.stop(); shPlay(); },
+  shjudge: () => shJudge(),
+  shnext: () => shNext(),
+  shprev: () => shPrev(),
+  shreveal: () => { SH.reveal = true; render(); },
   recog: () => markRecognized(),
   phome: () => { mic.stop(); stopAudio(); PR.view = 'home'; render(); window.scrollTo(0, 0); },
   hint: () => { PR.hint = (PR.hint || 0) + 1; render(); if (mic.on) { const el = $('#ans'); if (el) el.value = PR.draft; } },
@@ -1584,6 +1684,7 @@ const A = {
 };
 const IN = {
   draft: v => { PR.draft = v; },
+  shdraft: v => { SH.draft = v; },
   rdtheme: v => { RD.theme = v; },
   rdsum: v => { RD.sum = v; },
   tkjob: v => { TK.job = v; },
@@ -1602,6 +1703,7 @@ const IN = {
 ['word', 'pv', 'phrase', 'read', 'wanderide'].forEach(k => IN['url_' + k] = v => { S.sheetUrls[k] = v.trim(); save(); });
 const CH = {
   auto: el => { S.auto = el.checked; save(); },
+  shtext: el => { SH.text = el.checked; },
   imgfile: el => { const f = el.files && el.files[0]; el.value = ''; if (f) readImage(f); },
   imgenre: el => { IM.genre = el.value; render(); },
   imtype: el => { IM.type = el.value; render(); },
