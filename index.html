@@ -225,7 +225,7 @@ const ICON = {
 const sayBtn = (text, lang = 'en', style = '') => text ? `<button class="say" data-act="say" data-say="${esc(text)}" data-lang="${lang}"${style ? ` data-style="${style}"` : ''} aria-label="再生">${ICON.say}</button>` : '';
 
 // ================= state (localStorage) =================
-const APP_VERSION = 'v0.5.0 (2026-12-31 10:30)';
+const APP_VERSION = 'v0.5.1 (2026-12-31 10:45)';
 const KEY = 'boote-drill-v1';
 const DEF = {
   items: [], days: {}, talk: {}, read: {}, reads: [], corr: [], scenes: [],
@@ -272,28 +272,35 @@ const PRESET_SCENES = [
   {"id": "p-bike-route", "cat": "自転車（レンタサイクル）", "title": "おすすめのサイクリングコースを案内する", "me": "レンタサイクル店のスタッフ", "partner": "島を自転車で回りたい観光客", "goal": "地図を見せながら潮見公園などのおすすめコース、所要時間、休憩場所、クーポンが使えるお店を案内する"},
   {"id": "p-feedback", "cat": "感想を聞く", "title": "返却時に感想を聞く", "me": "レンタサイクル店のスタッフ", "partner": "サイクリングから戻ってきた観光客", "goal": "どこに寄ったか、楽しかったか、転倒や自転車のトラブルがなかったかを聞き、良ければレビューをお願いする"},
   {"id": "p-safety-brief", "cat": "ライド中の注意", "title": "ライド前の安全説明をする", "me": "レンタサイクル店のスタッフ", "partner": "これから出発する観光客", "goal": "左側通行、一列走行、下り坂と急カーブでの減速、ギアの変え方、落ち葉や枝の飛び出しへの注意を伝え、理解できたか確認する"},
-  {"id": "p-safety-trouble", "cat": "ライド中の注意", "title": "ライド中のトラブルに対応する", "me": "レンタサイクル店のスタッフ", "partner": "パンクや道に迷って電話してきた観光客", "goal": "落ち着かせながら状況と現在地を聞き取り、近くのお店で電話を借りる方法など対処法を伝える"},
+  {"id": "p-safety-trouble", "cat": "ライド中の注意", "title": "ライド中のトラブルに対応する", "me": "レンタサイクル店のスタッフ", "partner": "自転車がパンクして店に戻ってきた観光客", "goal": "けががないか気づかいながら状況を聞き取り、修理や自転車の交換など対処法を伝える"},
 ];
 // 観光・レンタサイクルの業務シチュエーションを一度だけ追加する（削除したものは戻さない）
 const PRESET_SCENES_2 = [
-  {"id": "w-inquiry", "cat": "WANDERIDE：問い合わせ〜予約確定", "title": "初めての問い合わせに答える", "me": "WANDERIDEのフロント（ランドオペレーター）", "partner": "九州を自転車で旅したい海外のお客さん", "goal": "旅の日程・人数・体力・行きたい場所（阿蘇、九重、温泉、町並みなど）を聞き取り、合いそうなプランを提案する"},
-  {"id": "w-route", "cat": "WANDERIDE：問い合わせ〜予約確定", "title": "ルートと日程を提案する", "me": "WANDERIDEのフロント（ランドオペレーター）", "partner": "日数は決まっているがルートに迷っているお客さん", "goal": "日数に合わせたルート（1日の距離・登り・見どころ・泊まる町の例）を説明し、希望を聞いて調整する"},
-  {"id": "w-quote", "cat": "WANDERIDE：問い合わせ〜予約確定", "title": "見積もりと料金を説明する", "me": "WANDERIDEのフロント（ランドオペレーター）", "partner": "見積もりを受け取ったお客さん", "goal": "見積もりの内訳、支払い方法、キャンセルの決まりを説明し、質問に答える"},
-  {"id": "w-confirm", "cat": "WANDERIDE：問い合わせ〜予約確定", "title": "予約内容を確認して確定する", "me": "WANDERIDEのフロント（ランドオペレーター）", "partner": "予約を決めたお客さん", "goal": "日程・人数・自転車のサイズ・受け取りと返却の場所を復唱して確認し、支払いリンクを送って予約が確定するまでの流れを伝える"},
-  {"id": "w-change", "cat": "WANDERIDE：問い合わせ〜予約確定", "title": "変更・キャンセルの相談に対応する", "me": "WANDERIDEのフロント（ランドオペレーター）", "partner": "日程を変えたい、またはキャンセルを考えているお客さん", "goal": "事情と希望を聞き取り、決まりに沿って取れる選択肢を示して合意する"},
-  {"id": "w-pickup", "cat": "WANDERIDE：受け取り・旅行中", "title": "受け取り当日のフロント対応", "me": "WANDERIDEのフロント（ランドオペレーター）", "partner": "予約済みで自転車を受け取りに来たお客さん", "goal": "本人と予約内容の確認、サドルの高さ合わせ、装備（ヘルメット・ライト・鍵）、返却方法と緊急連絡先を説明する"},
-  {"id": "w-ontrip", "cat": "WANDERIDE：受け取り・旅行中", "title": "旅行中の問い合わせに対応する", "me": "WANDERIDEのフロント（ランドオペレーター）", "partner": "旅の途中で連絡してきたお客さん", "goal": "天気の急変、体調、ルート変更、宿の相談などを聞き取り、安全を優先して案内する"},
+  {"id": "w-pickup", "cat": "WANDERIDE：レンタル当日（対面）", "title": "受付と予約内容の確認", "me": "WANDERIDEのフロントスタッフ", "partner": "予約していて、自転車を受け取りに店に来たお客さん", "goal": "あいさつをして名前と予約内容（日数・自転車・オプション）を確認し、受け取りの手続きを進める"},
+  {"id": "w-fit", "cat": "WANDERIDE：レンタル当日（対面）", "title": "自転車のサイズ合わせと使い方の説明", "me": "WANDERIDEのフロントスタッフ", "partner": "自転車を受け取る直前のお客さん", "goal": "身長に合わせてサドルの高さを調整し、ギアとブレーキの使い方を実際に見せながら説明する"},
+  {"id": "w-gear", "cat": "WANDERIDE：レンタル当日（対面）", "title": "装備とオプションの説明", "me": "WANDERIDEのフロントスタッフ", "partner": "出発の準備をしているお客さん", "goal": "ヘルメット・鍵・ライト・ボトルホルダー（料金に含まれる）と、パニアバッグや荷物預かり（追加料金）を説明する"},
+  {"id": "w-route", "cat": "WANDERIDE：レンタル当日（対面）", "title": "今日のルートを相談する", "me": "WANDERIDEのフロントスタッフ", "partner": "これから走り出すお客さん", "goal": "地図を見せながら今日のコース（距離・登り・休憩場所・見どころ）と天気を伝え、無理のないプランを一緒に決める"},
+  {"id": "w-pay", "cat": "WANDERIDE：レンタル当日（対面）", "title": "当日の追加とお支払い", "me": "WANDERIDEのフロントスタッフ", "partner": "その場でオプションを追加したいお客さん", "goal": "追加したいもの（パニア・日数延長など）を聞き、追加料金と支払い方法を説明して手続きする"},
+  {"id": "w-rules", "cat": "WANDERIDE：レンタル当日（対面）", "title": "返却方法と困ったときの連絡", "me": "WANDERIDEのフロントスタッフ", "partner": "出発直前のお客さん", "goal": "返却の場所と時間、パンクや事故のときの連絡先と対応を伝え、質問がないか確認して送り出す"},
+  {"id": "w-return", "cat": "WANDERIDE：レンタル当日（対面）", "title": "返却時の対応", "me": "WANDERIDEのフロントスタッフ", "partner": "旅を終えて自転車を返しに来たお客さん", "goal": "自転車の状態を一緒に確認し、旅の感想を聞き、良ければレビューをお願いする"},
 ];
-// 業務シチュエーションの初期登録（版ごとに一度だけ追加。削除したものは戻さない）。カテゴリの説明は既存のものにも反映する
+// 業務シチュエーションの初期登録（版ごとに一度だけ追加。削除したものは戻さない）。
+// v3：会話はすべて対面・レンタル当日から。古い WANDERIDE の場面（メールでの問い合わせ〜予約）を入れ替え、既存の初期場面の内容も最新にする
 {
   const sets = [PRESET_SCENES, PRESET_SCENES_2]; const v = S.presetScenes || 0; let ch = false;
+  if (v < 3) {
+    const OLD = ['w-inquiry', 'w-quote', 'w-confirm', 'w-change', 'w-ontrip'];
+    const n0 = S.scenes.length; S.scenes = S.scenes.filter(x => !OLD.includes(x.id)); if (S.scenes.length !== n0) ch = true;
+    const latest = new Map([...PRESET_SCENES, ...PRESET_SCENES_2].map(x => [x.id, x]));
+    S.scenes.forEach(x => { const n = latest.get(x.id); if (n) { Object.assign(x, n); ch = true; } });
+  }
   const byId = new Map(S.scenes.map(x => [x.id, x]));
   sets.forEach((set, i) => set.forEach(x => {
-    const cur = byId.get(x.id);
-    if (cur) { if (!cur.cat && x.cat) { cur.cat = x.cat; ch = true; } }
-    else if (v < i + 1) { S.scenes.push({ ...x }); ch = true; }
+    if (byId.has(x.id)) return;
+    const isNew = i === 1 ? v < 3 && !(v >= 2 && ['w-pickup', 'w-route'].includes(x.id)) : v < 1;
+    if (isNew) { S.scenes.push({ ...x }); ch = true; }
   }));
-  if (v < sets.length) { S.presetScenes = sets.length; ch = true; }
+  if (v < 3) { S.presetScenes = 3; ch = true; }
   if (ch) try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { }
 }
 if (!S.seeded) { S.items = SEED.map(a => mkItem(...a)); S.seeded = true; save(); }
@@ -1247,7 +1254,7 @@ const THEMES = ['自己紹介', '週末の予定', '旅行', '食べ物', '映�
 const TLV = { 'やさしめ': '短く簡単な語彙・ゆっくりした展開', 'ふつう': '自然だが分かりやすい英語', 'チャレンジ': 'ネイティブらしい自然な表現・慣用句も使う' };
 function talkContext() {
   const sc = S.scenes.find(s => s.id === TK.sceneId);
-  const base = TK.mode === 'scene' && sc ? `業務ロールプレイ。状況: ${sc.title}\n学習者の立場: ${sc.me}\nあなた(AI)の役: ${sc.partner}\n目的: ${sc.goal}` : `フリートーク。テーマ: ${TK.theme}。あなたはフレンドリーな英会話パートナー。`;
+  const base = TK.mode === 'scene' && sc ? `業務ロールプレイ（対面での会話。場面はレンタル当日の店頭など、学習者とあなたが向かい合って話している。電話やメールではない）。状況: ${sc.title}\n学習者の立場: ${sc.me}\nあなた(AI)の役: ${sc.partner}\n目的: ${sc.goal}` : `フリートーク。テーマ: ${TK.theme}。あなたはフレンドリーな英会話パートナー。`;
   return `${base}\nレベル: ${TLV[TK.level]}\n${TK.mixList.length ? `次の表現を会話の中で自然に1つずつ使う: ${TK.mixList.join(', ')}` : ''}`;
 }
 async function talkTurn() {
@@ -1261,7 +1268,7 @@ ${talkContext()}
 ${hist || '（まだなし）'}
 指示:
 ${last ? `- fix: 学習者の最後の発話 "${last.en}" をもっと自然にできるなら {"natural":"自然に言うとこうなる英文","explain":"前向きな日本語の短い一言（否定的な言葉は使わない）"}、十分自然なら null` : '- fix: null'}
-- reply: あなたの次の英語発話（1〜3文。${last ? '相手に反応し' : '会話を始め'}、質問などで会話を続ける）
+- reply: あなたの次の英語発話。短く、1〜2文・合計15語くらいまで（${last ? '相手に反応し' : '会話を始め'}、質問は1つだけにして会話を続ける）
 - ja: reply の日本語訳
 JSON: {"fix":null,"reply":"","ja":""}`, { temp: 0.8 });
     if (last && j.fix && j.fix.natural) last.fix = j.fix;
